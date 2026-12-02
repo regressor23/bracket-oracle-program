@@ -134,3 +134,12 @@ pub struct PoolClosed {
     pub leftover: u64,
     pub unix_timestamp: i64,
 }
+
+/// An entry or a claim record of a closed pool was closed; its rent went back to its payer.
+#[event]
+pub struct RentReclaimed {
+    pub pool: Pubkey,
+    pub account: Pubkey,
+    pub rent_payer: Pubkey,
+    pub lamports: u64,
+}

@@ -390,3 +390,22 @@ export async function closePool(
     .instruction();
   return chain.send([ix], [operator]);
 }
+
+export async function reclaimRent(
+  chain: Chain,
+  platform: Platform,
+  pool: Address,
+  target: { entry?: Address; claimStatus?: Address; rentPayer?: Address; sender?: KeyPairSigner },
+) {
+  // Anchor takes `null` for an optional account that is left out.
+  const accounts: Record<string, PublicKey | null> = {
+    pool: key(pool),
+    entry: target.entry ? key(target.entry) : null,
+    claimStatus: target.claimStatus ? key(target.claimStatus) : null,
+    rentPayer: key(target.rentPayer ?? platform.feePayer.address),
+  };
+  const ix = await methods('reclaimRent')()
+    .accountsStrict(accounts as never)
+    .instruction();
+  return chain.send([ix], [target.sender ?? platform.feePayer]);
+}

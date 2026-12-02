@@ -2,7 +2,8 @@
 //!
 //! Stage 3 builds it task by task (see `SECURITY.md` and the README). So far: the config (who
 //! may do what, the only currency, the limits and the pause), pools, paid entries, lock, void,
-//! refunds, settlement, claims, rake withdrawal and closing finished pools.
+//! refunds, settlement, claims, rake withdrawal, closing finished pools and getting the rent of
+//! their entries and claim records back.
 
 use anchor_lang::prelude::*;
 
@@ -89,6 +90,12 @@ pub mod bracket_oracle {
     /// Closes the vault of a finished pool and marks the pool Closed. Signed by the operator.
     pub fn close(ctx: Context<ClosePool>) -> Result<()> {
         close_handler(ctx)
+    }
+
+    /// Closes one entry or claim record of a closed pool and sends its rent back to whoever paid
+    /// it. Anyone may send it.
+    pub fn reclaim_rent(ctx: Context<ReclaimRent>) -> Result<()> {
+        reclaim_rent_handler(ctx)
     }
 }
 
