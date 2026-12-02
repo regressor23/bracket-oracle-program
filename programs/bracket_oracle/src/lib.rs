@@ -1,7 +1,7 @@
 //! Bracket Oracle on-chain program: an escrow for USDC bracket pools.
 //!
-//! Stage 3 builds it task by task (see `SECURITY.md` and the README). This part holds the
-//! config: who may do what, the only currency, the limits and the pause.
+//! Stage 3 builds it task by task (see `SECURITY.md` and the README). So far: the config (who
+//! may do what, the only currency, the limits and the pause), pools and paid entries.
 
 use anchor_lang::prelude::*;
 
@@ -38,6 +38,17 @@ pub mod bracket_oracle {
     /// Stops new pools and entries at once. Signed by the settler multisig, no timelock.
     pub fn pause(ctx: Context<Pause>) -> Result<()> {
         pause_handler(ctx)
+    }
+
+    /// Opens a USDC pool with its vault. Signed by the operator; parameters never change.
+    pub fn create_pool(ctx: Context<CreatePool>, params: CreatePoolParams) -> Result<()> {
+        create_pool_handler(ctx, params)
+    }
+
+    /// Pays one entry into an open pool before its lock. `index` numbers the wallet's entries
+    /// from 0.
+    pub fn enter(ctx: Context<Enter>, index: u8) -> Result<()> {
+        enter_handler(ctx, index)
     }
 }
 

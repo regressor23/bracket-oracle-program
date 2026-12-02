@@ -21,4 +21,40 @@ pub enum BracketOracleError {
     EmptyConfigUpdate,
     #[msg("The pool currency must have 6 decimals like USDC")]
     MintDecimals,
+    #[msg("Only the operator can create pools")]
+    NotOperator,
+    #[msg("The mint is not the config's USDC mint")]
+    WrongMint,
+    #[msg("New pools and entries are paused")]
+    ProgramPaused,
+    #[msg("The entry fee must be positive and within the config limit")]
+    InvalidEntryAmount,
+    #[msg("The pool limit must fit one entry and the config limit")]
+    InvalidPoolLimit,
+    #[msg("The rake is above the config's largest rake")]
+    RakeAboveMax,
+    #[msg("A creator share needs a creator and cannot exceed 10,000 bps")]
+    InvalidCreatorShare,
+    #[msg("Entries per wallet must be 1, 2 or 3")]
+    InvalidEntriesPerWallet,
+    #[msg("The minimum of players must be at least 1 and fit in the pool limit")]
+    InvalidMinPlayers,
+    #[msg("Lock time must be in the future")]
+    LockInPast,
+    #[msg("The scheduled final cannot be before the lock")]
+    FinalBeforeLock,
+    #[msg("The pool would take the open pools above their total limit")]
+    OpenLimitReached,
+    #[msg("The pool is not open")]
+    PoolNotOpen,
+    #[msg("Entries closed at lock time")]
+    EntriesClosed,
+    #[msg("The wallet already has the most entries this pool allows")]
+    TooManyEntries,
+    #[msg("Entries of one wallet are numbered in order from 0")]
+    EntryOutOfOrder,
+    #[msg("The pool is full")]
+    PoolFull,
+    #[msg("Arithmetic overflow")]
+    MathOverflow,
 }

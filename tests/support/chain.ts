@@ -18,7 +18,15 @@ import {
   type Instruction,
   type KeyPairSigner,
 } from '@solana/kit';
-import { getMintEncoder, getMintSize, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
+import {
+  AccountState,
+  getMintEncoder,
+  getMintSize,
+  getTokenDecoder,
+  getTokenEncoder,
+  getTokenSize,
+  TOKEN_PROGRAM_ADDRESS,
+} from '@solana-program/token';
 import { Connection, PublicKey, type TransactionInstruction } from '@solana/web3.js';
 import { Clock, FailedTransactionMetadata, LiteSVM } from 'litesvm';
 
@@ -158,6 +166,51 @@ export class Chain {
       data: new Uint8Array(data),
     });
     return mint;
+  }
+
+  /** A token account of `mint` owned by `owner`, holding `amount` base units. */
+  async createTokenAccount(owner: Address, mint: Address, amount = 0n): Promise<Address> {
+    const account = (await generateKeyPairSigner()).address;
+    const data = getTokenEncoder().encode({
+      mint,
+      owner,
+      amount,
+      delegate: null,
+      state: AccountState.Initialized,
+      isNative: null,
+      delegatedAmount: 0n,
+      closeAuthority: null,
+    });
+    this.svm.setAccount({
+      address: account,
+      programAddress: TOKEN_PROGRAM_ADDRESS,
+      executable: false,
+      lamports: lamports(this.svm.minimumBalanceForRentExemption(BigInt(getTokenSize()))),
+      space: BigInt(getTokenSize()),
+      data: new Uint8Array(data),
+    });
+    return account;
+  }
+
+  /** Token balance and owner of a token account. */
+  token(at: Address): { amount: bigint; owner: Address; mint: Address; programAddress: Address } {
+    const account = this.svm.getAccount(at);
+    if (!account.exists) throw new Error(`No token account at ${at}`);
+    const decoded = getTokenDecoder().decode(account.data);
+    return {
+      amount: decoded.amount,
+      owner: decoded.owner,
+      mint: decoded.mint,
+      programAddress: account.programAddress,
+    };
+  }
+
+  lamports(at: Address): bigint {
+    return this.svm.getBalance(at) ?? 0n;
+  }
+
+  now(): bigint {
+    return this.svm.getClock().unixTimestamp;
   }
 
   setTime(unixTimestamp: bigint) {

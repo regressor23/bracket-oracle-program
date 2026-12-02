@@ -3,6 +3,15 @@
 /// Seed of the singleton config account.
 pub const CONFIG_SEED: &[u8] = b"config";
 
+/// Seed of a pool: `pool` + the pool's 16-byte UUID.
+pub const POOL_SEED: &[u8] = b"pool";
+
+/// Seed of a pool's USDC vault: `vault` + the pool address. The pool PDA owns the vault.
+pub const VAULT_SEED: &[u8] = b"vault";
+
+/// Seed of an entry: `entry` + pool + wallet + the entry's number (0, 1 or 2).
+pub const ENTRY_SEED: &[u8] = b"entry";
+
 /// USDC has 6 decimals on every cluster; the config refuses any other mint layout.
 pub const USDC_DECIMALS: u8 = 6;
 

@@ -1,6 +1,8 @@
 use anchor_lang::prelude::*;
 
-use crate::constants::BPS_DENOMINATOR;
+use crate::constants::{
+    BPS_DENOMINATOR, MAX_ENTRIES_PER_WALLET, ROOT_DEADLINE_SECS, SETTLE_DEADLINE_SECS,
+};
 use crate::error::BracketOracleError;
 
 /// Singleton settings of the program: who may do what, the currency and the limits.
@@ -163,6 +165,148 @@ impl ConfigUpdate {
         roles.validate()?;
         limits.validate()?;
         Ok((roles, limits, self.paused.unwrap_or(paused)))
+    }
+}
+
+/// Where a pool is in its life. Statuses only move forward: Open → Locked → Settled, and
+/// Open or Locked → Voided.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq, InitSpace)]
+pub enum PoolStatus {
+    Open,
+    Locked,
+    Settled,
+    Voided,
+}
+
+/// One USDC pool of one round. Parameters are fixed at creation; counters move with entries,
+/// refunds and claims.
+#[account]
+#[derive(InitSpace)]
+pub struct Pool {
+    /// The pool's UUID in the platform database; also its seed.
+    pub pool_id: [u8; 16],
+    /// The round (contest) the pool belongs to.
+    pub contest_id: [u8; 16],
+    /// League creator who gets `creator_share_bps` of the rake; the default key for public pools.
+    pub creator: Pubkey,
+    /// Paid the rent for the pool and its vault, and gets it back when the pool closes.
+    pub rent_payer: Pubkey,
+    pub entry_amount: u64,
+    /// Largest total of entries this pool may hold; counts toward the config's open limit.
+    pub max_amount: u64,
+    pub rake_bps: u16,
+    pub creator_share_bps: u16,
+    pub max_entries_per_wallet: u8,
+    /// Fewer players at lock and the pool is voided with full refunds.
+    pub min_players: u32,
+    /// No entries from this moment.
+    pub lock_at: i64,
+    /// Scheduled final of the round, the base of the settlement deadline.
+    pub final_at: i64,
+    /// `lock_at` + 30 minutes: no entries root after this, and anyone may void.
+    pub root_deadline: i64,
+    /// `final_at` + 21 days: no settlement after this, and anyone may void.
+    pub settle_deadline: i64,
+    pub status: PoolStatus,
+    pub entries_root: [u8; 32],
+    pub entry_count: u32,
+    /// Wallets with at least one entry.
+    pub player_count: u32,
+    pub total_entered: u64,
+    pub refunded: u64,
+    pub payouts_root: [u8; 32],
+    pub payouts_total: u64,
+    pub paid_out: u64,
+    pub rake_amount: u64,
+    pub bump: u8,
+    pub vault_bump: u8,
+    pub reserved: [u8; 32],
+}
+
+impl Pool {
+    pub const SPACE: usize = 8 + Pool::INIT_SPACE;
+}
+
+/// One paid entry: the record a refund pays back from.
+#[account]
+#[derive(InitSpace)]
+pub struct Entry {
+    pub pool: Pubkey,
+    pub wallet: Pubkey,
+    /// 0, 1 or 2: a wallet's entries are numbered in order.
+    pub index: u8,
+    pub amount: u64,
+    /// Paid the rent for this account and gets it back when it closes.
+    pub rent_payer: Pubkey,
+    pub bump: u8,
+}
+
+impl Entry {
+    pub const SPACE: usize = 8 + Entry::INIT_SPACE;
+}
+
+/// What the operator chooses when it creates a pool.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CreatePoolParams {
+    pub pool_id: [u8; 16],
+    pub contest_id: [u8; 16],
+    pub creator: Pubkey,
+    pub entry_amount: u64,
+    pub max_amount: u64,
+    pub rake_bps: u16,
+    pub creator_share_bps: u16,
+    pub max_entries_per_wallet: u8,
+    pub min_players: u32,
+    pub lock_at: i64,
+    pub final_at: i64,
+}
+
+impl CreatePoolParams {
+    /// Checks the parameters against the config limits and the clock, and returns the
+    /// deadlines: entries root by `lock_at` + 30 minutes, settlement by `final_at` + 21 days.
+    pub fn validate(&self, limits: &ConfigLimits, now: i64) -> Result<(i64, i64)> {
+        require!(
+            self.entry_amount > 0 && self.entry_amount <= limits.max_entry_amount,
+            BracketOracleError::InvalidEntryAmount
+        );
+        require!(
+            self.max_amount >= self.entry_amount && self.max_amount <= limits.max_pool_amount,
+            BracketOracleError::InvalidPoolLimit
+        );
+        require!(
+            self.rake_bps <= limits.max_rake_bps,
+            BracketOracleError::RakeAboveMax
+        );
+        require!(
+            self.creator_share_bps <= BPS_DENOMINATOR
+                && (self.creator != Pubkey::default() || self.creator_share_bps == 0),
+            BracketOracleError::InvalidCreatorShare
+        );
+        require!(
+            (1..=MAX_ENTRIES_PER_WALLET).contains(&self.max_entries_per_wallet),
+            BracketOracleError::InvalidEntriesPerWallet
+        );
+        let smallest_pool = (self.min_players as u64)
+            .checked_mul(self.entry_amount)
+            .ok_or(BracketOracleError::MathOverflow)?;
+        require!(
+            self.min_players >= 1 && smallest_pool <= self.max_amount,
+            BracketOracleError::InvalidMinPlayers
+        );
+        require!(self.lock_at > now, BracketOracleError::LockInPast);
+        require!(
+            self.final_at >= self.lock_at,
+            BracketOracleError::FinalBeforeLock
+        );
+        let root_deadline = self
+            .lock_at
+            .checked_add(ROOT_DEADLINE_SECS)
+            .ok_or(BracketOracleError::MathOverflow)?;
+        let settle_deadline = self
+            .final_at
+            .checked_add(SETTLE_DEADLINE_SECS)
+            .ok_or(BracketOracleError::MathOverflow)?;
+        Ok((root_deadline, settle_deadline))
     }
 }
 
@@ -369,6 +513,188 @@ mod tests {
         assert_eq!(
             code(pool_above_open.apply(roles, limits(), false)),
             expected(BracketOracleError::InvalidLimits)
+        );
+    }
+
+    const NOW: i64 = 1_765_000_000;
+
+    fn params() -> CreatePoolParams {
+        CreatePoolParams {
+            pool_id: [1; 16],
+            contest_id: [2; 16],
+            creator: Pubkey::default(),
+            entry_amount: 5 * USDC,
+            max_amount: 5_000 * USDC,
+            rake_bps: 1_000,
+            creator_share_bps: 0,
+            max_entries_per_wallet: 3,
+            min_players: 10,
+            lock_at: NOW + 3_600,
+            final_at: NOW + 3 * 86_400,
+        }
+    }
+
+    #[test]
+    fn pool_and_entry_spaces_match_layout() {
+        assert_eq!(
+            Pool::SPACE,
+            8 + 16
+                + 16
+                + 32
+                + 32
+                + 8
+                + 8
+                + 2
+                + 2
+                + 1
+                + 4
+                + 4 * 8
+                + 1
+                + 32
+                + 4
+                + 4
+                + 8
+                + 8
+                + 32
+                + 8 * 3
+                + 1
+                + 1
+                + 32
+        );
+        assert_eq!(Entry::SPACE, 8 + 32 + 32 + 1 + 8 + 32 + 1);
+    }
+
+    #[test]
+    fn a_public_pool_gets_both_deadlines() {
+        let (root, settle) = params().validate(&limits(), NOW).unwrap();
+        assert_eq!(root, NOW + 3_600 + 30 * 60);
+        assert_eq!(settle, NOW + 3 * 86_400 + 21 * 86_400);
+    }
+
+    #[test]
+    fn a_league_may_give_its_creator_a_share() {
+        let league = CreatePoolParams {
+            creator: Pubkey::new_unique(),
+            creator_share_bps: 3_000,
+            max_entries_per_wallet: 1,
+            min_players: 2,
+            ..params()
+        };
+        league.validate(&limits(), NOW).unwrap();
+    }
+
+    #[test]
+    fn pool_parameters_stay_within_the_config() {
+        let cases = [
+            (
+                CreatePoolParams {
+                    entry_amount: 0,
+                    ..params()
+                },
+                BracketOracleError::InvalidEntryAmount,
+            ),
+            (
+                CreatePoolParams {
+                    entry_amount: 26 * USDC,
+                    ..params()
+                },
+                BracketOracleError::InvalidEntryAmount,
+            ),
+            (
+                CreatePoolParams {
+                    max_amount: 5_001 * USDC,
+                    ..params()
+                },
+                BracketOracleError::InvalidPoolLimit,
+            ),
+            (
+                CreatePoolParams {
+                    max_amount: 4 * USDC,
+                    min_players: 1,
+                    ..params()
+                },
+                BracketOracleError::InvalidPoolLimit,
+            ),
+            (
+                CreatePoolParams {
+                    rake_bps: 1_001,
+                    ..params()
+                },
+                BracketOracleError::RakeAboveMax,
+            ),
+            (
+                CreatePoolParams {
+                    creator_share_bps: 3_000,
+                    ..params()
+                },
+                BracketOracleError::InvalidCreatorShare,
+            ),
+            (
+                CreatePoolParams {
+                    creator: Pubkey::new_unique(),
+                    creator_share_bps: 10_001,
+                    ..params()
+                },
+                BracketOracleError::InvalidCreatorShare,
+            ),
+            (
+                CreatePoolParams {
+                    max_entries_per_wallet: 0,
+                    ..params()
+                },
+                BracketOracleError::InvalidEntriesPerWallet,
+            ),
+            (
+                CreatePoolParams {
+                    max_entries_per_wallet: 4,
+                    ..params()
+                },
+                BracketOracleError::InvalidEntriesPerWallet,
+            ),
+            (
+                CreatePoolParams {
+                    min_players: 0,
+                    ..params()
+                },
+                BracketOracleError::InvalidMinPlayers,
+            ),
+            (
+                CreatePoolParams {
+                    min_players: 1_001,
+                    ..params()
+                },
+                BracketOracleError::InvalidMinPlayers,
+            ),
+            (
+                CreatePoolParams {
+                    lock_at: NOW,
+                    ..params()
+                },
+                BracketOracleError::LockInPast,
+            ),
+            (
+                CreatePoolParams {
+                    final_at: NOW + 3_599,
+                    ..params()
+                },
+                BracketOracleError::FinalBeforeLock,
+            ),
+        ];
+        for (params, error) in cases {
+            assert_eq!(code(params.validate(&limits(), NOW)), expected(error));
+        }
+    }
+
+    #[test]
+    fn deadlines_never_overflow() {
+        let late = CreatePoolParams {
+            lock_at: i64::MAX - 10,
+            final_at: i64::MAX - 10,
+            ..params()
+        };
+        assert_eq!(
+            code(late.validate(&limits(), NOW)),
+            expected(BracketOracleError::MathOverflow)
         );
     }
 }
