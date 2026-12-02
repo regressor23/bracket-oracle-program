@@ -2,6 +2,11 @@
 members = ["programs/*"]
 resolver = "2"
 
+# Agave version of the verifiable build image: solana-verify picks the Docker image by it,
+# because the program does not depend on solana-program. Keep it equal to AGAVE_VERSION in CI.
+[workspace.metadata.cli]
+solana = "4.1.2"
+
 [profile.release]
 overflow-checks = true
 lto = "fat"

@@ -31,6 +31,7 @@ jobs:
     env:
       AGAVE_VERSION: v4.1.2
       ANCHOR_VERSION: 1.2.1
+      SOLANA_VERIFY_VERSION: 0.5.2
       CLUSTER_URL: https://api.devnet.solana.com
     steps:
       - name: Check that the keypair secrets are set
@@ -74,7 +75,16 @@ jobs:
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
       - name: Install Anchor CLI
         run: npm install -g "@anchor-lang/cli@${ANCHOR_VERSION}"
-      - run: solana --version && anchor --version
+      - name: Cache solana-verify
+        id: solana-verify
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/solana-verify
+          key: solana-verify-${{ env.SOLANA_VERIFY_VERSION }}
+      - name: Install solana-verify
+        if: steps.solana-verify.outputs.cache-hit != 'true'
+        run: cargo install solana-verify --version "$SOLANA_VERIFY_VERSION" --locked
+      - run: solana --version && anchor --version && solana-verify --version
 
       # Keys live in the runner's temp directory; the program keypair is also copied to
       # target/deploy so that anchor build sees the same address as declare_id!.
@@ -103,11 +113,19 @@ jobs:
           echo "Deployer: $deployer"
           echo "Program: $program"
 
+      # The verifiable build (Docker image pinned in Cargo.toml), so anyone can rebuild the
+      # deployed bytes from this commit; anchor build or cargo build-sbf give other bytes.
       - name: Build program
         run: |
-          anchor build
+          # The IDL first: the Docker build may leave target/ owned by root.
+          mkdir -p target/idl
+          anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
+          solana-verify build --library-name bracket_oracle
           # The build must not rewrite the declared program id.
           git diff --exit-code -- programs Anchor.toml
+          hash=$(solana-verify get-executable-hash target/deploy/bracket_oracle.so)
+          echo "BUILD_HASH=$hash" >> "$GITHUB_ENV"
+          echo "Executable hash: $hash"
 
       - name: Check the deployer balance
         run: |
@@ -150,6 +168,15 @@ jobs:
         if: failure() && steps.deploy.outcome == 'failure'
         run: solana program close --buffers
 
+      - name: Check the deployed bytes match the verifiable build
+        run: |
+          onchain=$(solana-verify get-program-hash -u "$CLUSTER_URL" "$PROGRAM_ID")
+          echo "On-chain hash: $onchain"
+          if [ "$onchain" != "$BUILD_HASH" ]; then
+            echo "::error::The program on devnet hashes to $onchain, the verifiable build to $BUILD_HASH"
+            exit 1
+          fi
+
       - name: Summary
         run: |
           solana program show "$PROGRAM_ID"
@@ -159,6 +186,13 @@ jobs:
             echo "- Program: \`$PROGRAM_ID\` ([Solana Explorer](https://explorer.solana.com/address/$PROGRAM_ID?cluster=devnet))"
             echo "- Upgrade authority: \`$DEPLOYER\`"
             echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Executable hash (verifiable build, matches the chain): \`$BUILD_HASH\`"
+            echo
+            echo "Anyone can rebuild and compare:"
+            echo
+            echo "\`\`\`"
+            echo "solana-verify verify-from-repo -u devnet --program-id $PROGRAM_ID https://github.com/$GITHUB_REPOSITORY --commit-hash $GITHUB_SHA --library-name bracket_oracle"
+            echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload program and IDL
@@ -166,7 +200,7 @@ jobs:
         with:
           name: bracket-oracle-devnet-${{ github.sha }}
           path: |
-            target/deploy/*.so
+            target/deploy/bracket_oracle.so
             target/idl/*.json
           if-no-files-found: error
 
