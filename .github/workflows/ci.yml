@@ -129,9 +129,12 @@ jobs:
         run: solana-verify build --library-name bracket_oracle
       - name: Hash
         run: |
-          hash=$(solana-verify get-executable-hash target/deploy/bracket_oracle.so)
-          sbpf=$(python3 -c "d=open('target/deploy/bracket_oracle.so','rb').read(); print(int.from_bytes(d[48:52], 'little'))")
-          echo "$hash" > target/deploy/bracket_oracle.hash
+          # The Docker build leaves target/ owned by root, so the outputs go to a fresh folder.
+          mkdir -p verifiable
+          cp target/deploy/bracket_oracle.so verifiable/
+          hash=$(solana-verify get-executable-hash verifiable/bracket_oracle.so)
+          sbpf=$(python3 -c "d=open('verifiable/bracket_oracle.so','rb').read(); print(int.from_bytes(d[48:52], 'little'))")
+          echo "$hash" > verifiable/bracket_oracle.hash
           {
             echo "### Verifiable build"
             echo
@@ -146,8 +149,8 @@ jobs:
         with:
           name: bracket-oracle-program-verifiable
           path: |
-            target/deploy/bracket_oracle.so
-            target/deploy/bracket_oracle.hash
+            verifiable/bracket_oracle.so
+            verifiable/bracket_oracle.hash
           if-no-files-found: error
 
   fuzz:

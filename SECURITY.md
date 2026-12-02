@@ -9,15 +9,22 @@ The program will hold user funds in USDC, so we take reports seriously.
 
 Scope today: everything in this repository. The program is not deployed to mainnet yet.
 
+In place now (see [docs/program.md](docs/program.md)):
+
+- every instruction has tests for its success path and for each check that can reject it, and
+  each guard is mutation-checked: removing it makes a test fail;
+- invariant fuzzing (Trident) runs random sequences of all instructions with random signers and
+  checks after every step that the program accepted exactly what the rules allow, that the funds
+  of every pool add up and that no token appears or vanishes;
+- builds are verifiable: anyone can rebuild the deployed program from this source and compare the
+  hash with the one on chain;
+- the program enforces beta limits on entry fees, pool sizes and all open pools, and if a pool is
+  not locked within 30 minutes of lock time or settled within 21 days of its final, anyone can
+  cancel it and every player can take their entry back.
+
 Before mainnet launch:
 
-- every instruction gets tests for its success path and for each check that can reject it;
-- invariant fuzzing (Trident) runs random sequences of instructions and checks that the funds of
-  every pool always add up;
 - two independent security reviews run, and their findings and fixes are published here;
-- builds are verifiable, so anyone can match the deployed program to this source;
-- the program enforces beta limits on entry fees and pool sizes, and if a pool is not locked or
-  settled in time, anyone can cancel it and every player can take their entry back;
 - a bug bounty opens.
 
 An external audit is not planned before the public launch; we will revisit it after launch.

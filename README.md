@@ -23,9 +23,10 @@ us lives here.
 4. Anyone can download the published JSON, run `bracket-oracle-verify`, and compare both roots
    with the values on-chain.
 
-Status: stage 3 in progress since 2 December 2026. All thirteen instructions are in place and fuzzed;
-the devnet run, a verifiable build and two independent reviews follow. Devnet still runs the
-stage 0 skeleton until the stage 3 program is complete.
+Status: stage 3 in progress since 2 December 2026. All thirteen instructions are in place, fuzzed
+and built verifiably; the devnet run and two independent reviews follow. Devnet still runs the
+stage 0 skeleton until the stage 3 program is complete. The full reference — accounts, every
+check and error, invariants — is in [docs/program.md](docs/program.md).
 
 ## The program so far
 
@@ -198,7 +199,7 @@ pnpm install && pnpm test && pnpm build   # engine and verify CLI (Node.js 22)
 cargo test                                # program logic on the host
 anchor build                              # SBF build (Agave CLI + Anchor 1.2.1)
 anchor test --skip-build --validator legacy   # LiteSVM and local-validator tests in tests/
-cd trident-tests && trident fuzz run fuzz_pools   # Trident 0.12, on a cargo build-sbf --arch v0 build
+cd trident-tests && trident fuzz run fuzz_pools   # Trident 0.12, after cargo build-sbf (SBPF v0)
 ```
 
 ### Fuzzing
@@ -210,9 +211,30 @@ entered minus what left, statuses only move forward, payouts plus rake equal the
 pools take no rake and refund each entry once, one claim per wallet for exactly its leaf, the open
 limit is reserved and respected, and no token appears or vanishes. Payout roots and the rake are
 recomputed there on their own, without the program's code. CI runs 2,000 iterations of 300 steps
-on every change; locally, `FUZZ_ITERATIONS` and `FUZZ_FLOWS` set the size. Trident's runtime loads
-SBPF v0 programs only, while `anchor build` targets SBPF v3, so the fuzzer runs the same source
-built with `cargo build-sbf --arch v0`. After changing an
+on every change; locally, `FUZZ_ITERATIONS` and `FUZZ_FLOWS` set the size. In CI the fuzzer runs
+the verifiable build — the very bytes a deploy ships (SBPF v0, which Trident's runtime loads;
+`anchor build` targets SBPF v3).
+
+### Verifiable build
+
+The program that goes on chain is built with
+[solana-verify](https://github.com/solana-foundation/solana-verifiable-build) in the Solana
+Foundation's Docker image for Agave 4.1.2 (pinned in `Cargo.toml`), so the same commit always gives
+the same bytes. CI builds it on every change and prints its executable hash in the job summary; the
+devnet deploy ships exactly that build and fails if the hash on chain differs.
+
+```bash
+solana-verify build --library-name bracket_oracle             # needs Docker
+solana-verify get-executable-hash target/deploy/bracket_oracle.so
+solana-verify verify-from-repo -u devnet --program-id 8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv \
+  https://github.com/regressor23/bracket-oracle-program --commit-hash <commit> --library-name bracket_oracle
+```
+
+| Cluster | Program                                        | Build                                             | Executable hash |
+| ------- | ---------------------------------------------- | ------------------------------------------------- | --------------- |
+| devnet  | `8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv` | stage 0 skeleton, `anchor build` (not verifiable) | —               |
+
+The devnet row changes when the stage 3 program is deployed (task 7 of stage 3). After changing an
 instruction, regenerate the types with `trident fuzz refresh fuzz_pools`.
 
 ```bash
