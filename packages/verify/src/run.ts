@@ -3,6 +3,7 @@ import {
   ENGINE_VERSION,
   bracketOutcome,
   checkPrediction,
+  checkRoundSeal,
   entriesRoot,
   entryLeafHash,
   entryLeafSchema,
@@ -28,6 +29,7 @@ import {
   type FormatTemplate,
   type GslGroupResults,
   type OutcomeIssue,
+  type RoundSeal,
   type RoundRobinGroupResults,
   type ScoringSettings,
   type StageResults,
@@ -60,6 +62,10 @@ Commands:
                        { "signature": "...", "rpc": optional URL (default Solana devnet),
                          "signer": optional expected signer, "leaves": [...] to recompute
                          the root, or "root", "contest" and "count" to compare }
+  seal <file.json>     Check a receipt from «Sealed on Solana» (the round's seal, downloaded while
+                       signed in): your bracket against the document your wallet signed, your
+                       proof against the root, and the root against its memo on Solana;
+                       add "rpc" to read another RPC than Solana devnet
 
 Coming with stage 4: the payouts root
 and compare them with the values recorded on-chain.`;
@@ -390,6 +396,56 @@ async function describeOnchain(
   return { lines, issues };
 }
 
+/**
+ * Checks a round's seal end to end: the offline checks from the engine (`checkRoundSeal`), then the
+ * anchor transaction read from the chain here, not taken from the seal.
+ */
+async function describeSeal(
+  input: Record<string, unknown>,
+  call: RpcCall,
+): Promise<{ lines: string[]; issues: string[] }> {
+  if (
+    typeof input.contest !== 'string' ||
+    typeof input.root !== 'string' ||
+    typeof input.count !== 'number' ||
+    !Array.isArray(input.entries)
+  ) {
+    throw new Error('expected a seal: "contest", "root", "count", "anchor" and "entries"');
+  }
+  const seal = input as unknown as RoundSeal;
+  const checks = checkRoundSeal(seal);
+  const lines = [`round ${seal.contest}: root ${seal.root}, ${seal.count} entries`];
+  const issues: string[] = [];
+  if (checks.entries.length === 0) {
+    lines.push('no entries of yours in this file: download the receipt while signed in');
+  }
+  for (const e of checks.entries) {
+    lines.push(
+      `entry ${e.entry} (${e.wallet}): ` +
+        `${e.document ? 'the bracket is the document the wallet signed' : 'the bracket is NOT the signed document'}, ` +
+        `${e.included ? 'its proof folds to the root' : 'its proof does NOT fold to the root'}`,
+    );
+    if (!e.document) issues.push(`entry ${e.entry}: the bracket does not hash to its leaf`);
+    if (!e.included) issues.push(`entry ${e.entry}: the leaf is not in the root`);
+  }
+  if (!seal.anchor) {
+    issues.push('the root is not anchored on Solana yet');
+    return { lines, issues };
+  }
+  const chain = await describeOnchain(
+    {
+      signature: seal.anchor.signature,
+      signer: seal.anchor.signer,
+      contest: seal.contest,
+      root: seal.root,
+      count: seal.count,
+      ...(typeof input.rpc === 'string' ? { rpc: input.rpc } : {}),
+    },
+    call,
+  );
+  return { lines: [...lines, ...chain.lines], issues: [...issues, ...chain.issues] };
+}
+
 async function readJson(file: string, read: (path: string) => Promise<string>): Promise<unknown> {
   return JSON.parse(await read(file)) as unknown;
 }
@@ -502,6 +558,23 @@ export async function run(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return { code: 1, stdout: '', stderr: `Cannot check ${file} on-chain: ${message}` };
+      }
+    }
+    case 'seal': {
+      if (!file) return { code: 2, stdout: '', stderr: USAGE };
+      try {
+        const { lines, issues } = await describeSeal(
+          (await readJson(file, read)) as Record<string, unknown>,
+          call,
+        );
+        return {
+          code: issues.length > 0 ? 1 : 0,
+          stdout: lines.join('\n'),
+          stderr: issues.join('\n'),
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return { code: 1, stdout: '', stderr: `Cannot check the seal in ${file}: ${message}` };
       }
     }
     default:
