@@ -106,6 +106,16 @@ account.
 Live app: https://bracket-oracleweb-staging.up.railway.app — the free test on the PGL Major
 Singapore (CS2) runs 2–13 December.
 
+**Sealed so far**
+
+| Round                                      | Contest                                | Entries | Transaction                                                                                                                                         |
+| ------------------------------------------ | -------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PGL Major Singapore 2026, Groups (Stage 3) | `847c4a95-3789-48e7-ac77-e5593820747a` | 2       | [5KFemdnh…](https://explorer.solana.com/tx/5KFemdnhKT8r46mLfcTNEQBkLmuuMWDRNUc8G4X5PbUM9qG5uzg7HwSNtKEViJZpWZYamdNNV4LRRMm5JCMBstap?cluster=devnet) |
+
+The Groups round locked on 2 December at 03:55 UTC. The worker anchored its root at 12:03 UTC, a
+minute after its devnet key was configured; it signs as
+`Arwt5nahPffeybxsMFHVr4DcshNoXPuS42PjhAmpfAXx`. From the next round on it anchors right at lock.
+
 ## Dev3pack Global Hackathon, 27–29 November 2026
 
 Bracket Oracle is our submission. Players call a whole tier-1 Dota 2, CS2 or LoL bracket before the
