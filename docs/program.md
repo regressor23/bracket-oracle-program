@@ -76,8 +76,9 @@ The pause stops only new pools and entries: `lock`, `void`, `refund`, `settle`, 
 ## Instructions
 
 Accounts are listed in order; **w** — writable, **s** — signer. The token, system and loader
-programs are left out. Checks are listed in the order the program runs them, with the error each
-one returns.
+programs are left out. Each check names the error it returns. Account checks (signers, seeds,
+owners, `has_one`) run before the instruction's own checks, so when several fail, the account
+check's error is the one returned.
 
 ### `initialize_config(roles, limits)`
 
