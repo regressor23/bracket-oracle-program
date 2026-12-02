@@ -10,7 +10,7 @@ us lives here.
 | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | `programs/bracket_oracle` | Anchor program that holds pool funds and settles them by merkle root                              |
 | `packages/engine`         | Canonical JSON, hashing and [format templates](packages/engine/formats); scoring and payouts next |
-| `packages/verify`         | `bracket-oracle-verify` CLI: recompute hashes, check formats (and soon roots) yourself            |
+| `packages/verify`         | `bracket-oracle-verify` CLI: recompute hashes, formats, roots, anchors and seals yourself         |
 | `packages/anchor`         | `bracket-oracle-anchor` CLI: anchor a contest's entries root on Solana as an SPL Memo             |
 | `tests`                   | Integration tests that run the program on a local validator                                       |
 
@@ -49,15 +49,62 @@ recomputes the root from them. The leaves of live rounds are not published yet; 
 the USDC pools of stage 3. Until then the whole round trip, leaves included, runs in CI on a local
 validator (`tests/anchor-root.test.ts`).
 
-Roots are anchored by hand from Actions → **Anchor entries root**, with the contest id, root and
-entry count the platform recorded at lock; the job signs with the devnet deployer key and reads the
-root back with the verify CLI. Locally:
+Since December 2026 the platform's worker anchors every root right after lock, with its own devnet
+key, and records the transaction (see «Sealed on Solana» below). The first roots were anchored by
+hand from Actions → **Anchor entries root**, with the contest id, root and entry count the platform
+recorded at lock; the job signs with the devnet deployer key and reads the root back with the
+verify CLI. That workflow stays as a fallback. Locally:
 
 ```bash
 node packages/anchor/dist/cli.js --leaves leaves.json --dry-run          # print the memo
 node packages/anchor/dist/cli.js --contest <id> --root <hex> --count <n> \
   --keypair ~/.config/solana/devnet.json --rpc https://api.devnet.solana.com
 ```
+
+## Sealed on Solana — Solana hackathon, 1–8 December 2026
+
+Bracket Oracle's entry to the Solana Foundation hackathon «Perps and Prediction Markets». After a
+round locks, every player can check that their bracket is in a root the platform wrote to Solana
+before the first match, and that nobody changed it afterwards, us included.
+
+**What a player sees.** Below a locked round, a «Sealed on Solana» card runs three checks in the
+player's browser with this repository's engine:
+
+1. **Your bracket is the one your wallet signed**: the prediction document hashes to the leaf.
+2. **Your bracket is in the round's root**: the leaf, hashed in the browser, folds with its merkle
+   proof to the root.
+3. **The root is on Solana devnet**: the anchor transaction carries
+   `bracket-oracle:entries-root:v1:<contest>:<root>:<count>` for that root and count.
+
+The card links to the transaction in Solana Explorer and offers the receipt as JSON, which anyone
+can check without the app:
+
+```bash
+node packages/verify/dist/cli.js seal receipt.json   # reads the transaction from devnet itself
+```
+
+**Built from 1 December 2026**
+
+- Engine 0.8.0 (this repository):
+  - `checkRoundSeal` — the three checks above, used by the app's card and by the CLI;
+  - `createAnchorer` — how the platform anchors roots: idempotent, it records a memo already sent
+    instead of sending another, and refuses any cluster but devnet;
+  - `memoTexts` — reads memo fields from RPC answers.
+- `bracket-oracle-verify seal` (this repository) — checks a receipt end to end and reads the anchor
+  from the chain rather than taking the platform's word for it.
+- In the private app (Next.js, Fastify, BullMQ):
+  - a worker job anchors every round at lock, plus a sweep every 10 minutes;
+  - the API serves a locked round's seal with the signed-in player's proofs;
+  - the «Sealed on Solana» card and its receipt download.
+
+**How Solana is used.** Players sign in with a Solana wallet (or an embedded one) and sign their
+bracket as a message: free, no transaction. At lock, the round's entries root goes to Solana devnet
+as an SPL Memo, read back through a Solana RPC by the API and by `bracket-oracle-verify`. Next, in
+stage 3: USDC pools in this repository's Anchor program, with the entries root stored in the pool
+account.
+
+Live app: https://bracket-oracleweb-staging.up.railway.app — the free test on the PGL Major
+Singapore (CS2) runs 2–13 December.
 
 ## Dev3pack Global Hackathon, 27–29 November 2026
 

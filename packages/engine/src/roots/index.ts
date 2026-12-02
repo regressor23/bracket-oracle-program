@@ -26,3 +26,27 @@ export {
   parseEntriesRootMemo,
   type EntriesRootMemo,
 } from './memo.js';
+export {
+  checkRoundSeal,
+  type RoundSeal,
+  type SealChainStatus,
+  type SealChecks,
+  type SealEntry,
+  type SealEntryCheck,
+} from './seal.js';
+export {
+  DEVNET_GENESIS_HASH,
+  SIGNATURES_TO_SCAN,
+  createAnchorer,
+  memoTexts,
+  type AnchorOutcome,
+  type AnchorState,
+  type AnchorStore,
+  type AnchorSweep,
+  type AnchorerDeps,
+  type MemoTransaction,
+  type MemoWriter,
+  type RecordAnchorResult,
+  type RootAnchor,
+  type SolanaReader,
+} from './anchoring.js';
