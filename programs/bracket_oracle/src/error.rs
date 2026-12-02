@@ -7,7 +7,7 @@ pub enum BracketOracleError {
     NotUpgradeAuthority,
     #[msg("Only the admin can update the config")]
     NotAdmin,
-    #[msg("Only the settler can pause the program")]
+    #[msg("Only the settler can pause the program or settle a pool")]
     NotSettler,
     #[msg("Every role needs a real address")]
     MissingRole,

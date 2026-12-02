@@ -97,20 +97,62 @@ jobs:
             target/deploy/*.so
             target/idl/*.json
           if-no-files-found: error
-      # anchor build targets SBPF v3, while TridentSVM, the fuzzer's runtime (Agave 2.3), loads
-      # SBPF v0 programs only. The fuzzer gets the same source built for v0.
-      - name: Build the program for the fuzzer (SBPF v0)
-        run: cargo build-sbf --manifest-path programs/bracket_oracle/Cargo.toml --arch v0 --sbf-out-dir target/sbpf-v0
-      - name: Upload the SBPF v0 build
+
+  verifiable:
+    name: Verifiable build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AGAVE_VERSION: v4.1.2
+      SOLANA_VERIFY_VERSION: 0.5.2
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check the build image version
+        run: |
+          pinned=$(sed -n '/^\[workspace.metadata.cli\]/,/^\[/s/^solana = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ "v$pinned" != "$AGAVE_VERSION" ]; then
+            echo "::error::Cargo.toml pins the build image to Agave $pinned, CI uses $AGAVE_VERSION"
+            exit 1
+          fi
+      - name: Cache solana-verify
+        id: solana-verify
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/solana-verify
+          key: solana-verify-${{ env.SOLANA_VERIFY_VERSION }}
+      - name: Install solana-verify
+        if: steps.solana-verify.outputs.cache-hit != 'true'
+        run: cargo install solana-verify --version "$SOLANA_VERIFY_VERSION" --locked
+      # Builds in the Solana Foundation's pinned Docker image, so anyone gets the same bytes.
+      - name: Build the program verifiably
+        run: solana-verify build --library-name bracket_oracle
+      - name: Hash
+        run: |
+          hash=$(solana-verify get-executable-hash target/deploy/bracket_oracle.so)
+          sbpf=$(python3 -c "d=open('target/deploy/bracket_oracle.so','rb').read(); print(int.from_bytes(d[48:52], 'little'))")
+          echo "$hash" > target/deploy/bracket_oracle.hash
+          {
+            echo "### Verifiable build"
+            echo
+            echo "- Executable hash: \`$hash\`"
+            echo "- SBPF version: $sbpf"
+            echo "- Image: Agave $AGAVE_VERSION, solana-verify $SOLANA_VERIFY_VERSION"
+            echo "- Commit: \`$GITHUB_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Executable hash: $hash (SBPF v$sbpf)"
+      - name: Upload the verifiable build
         uses: actions/upload-artifact@v4
         with:
-          name: bracket-oracle-program-sbpf-v0
-          path: target/sbpf-v0/bracket_oracle.so
+          name: bracket-oracle-program-verifiable
+          path: |
+            target/deploy/bracket_oracle.so
+            target/deploy/bracket_oracle.hash
           if-no-files-found: error
 
   fuzz:
     name: Fuzz (Trident)
-    needs: anchor
+    needs: verifiable
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -130,10 +172,11 @@ jobs:
       - name: Install Trident CLI
         if: steps.trident-cli.outputs.cache-hit != 'true'
         run: cargo install trident-cli --version "$TRIDENT_VERSION" --locked
-      # The SBPF v0 build of the same commit from the Anchor build job (see there why v0).
+      # The verifiable build: the very binary a deploy would ship. It is SBPF v0, the only
+      # version TridentSVM (Agave 2.3) loads; anchor build targets SBPF v3.
       - uses: actions/download-artifact@v4
         with:
-          name: bracket-oracle-program-sbpf-v0
+          name: bracket-oracle-program-verifiable
           path: target/deploy
       - name: Check the binary is SBPF v0
         run: python3 -c "d=open('target/deploy/bracket_oracle.so','rb').read(); v=int.from_bytes(d[48:52],'little'); print('SBPF version', v); assert v == 0"
