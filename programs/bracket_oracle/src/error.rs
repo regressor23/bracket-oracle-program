@@ -93,4 +93,8 @@ pub enum BracketOracleError {
     InsufficientFees,
     #[msg("A pool closes only after every payout was claimed or every entry refunded")]
     PoolNotFinished,
+    #[msg("Rent comes back only from accounts of a closed pool")]
+    PoolNotClosed,
+    #[msg("Name exactly one account to close: an entry or a claim record")]
+    ReclaimOneAccount,
 }

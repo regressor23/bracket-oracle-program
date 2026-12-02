@@ -23,7 +23,7 @@ us lives here.
 4. Anyone can download the published JSON, run `bracket-oracle-verify`, and compare both roots
    with the values on-chain.
 
-Status: stage 3 in progress since 2 December 2026. All twelve instructions are in place; fuzzing,
+Status: stage 3 in progress since 2 December 2026. All thirteen instructions are in place; fuzzing,
 the devnet run, a verifiable build and two independent reviews follow. Devnet still runs the
 stage 0 skeleton until the stage 3 program is complete.
 
@@ -43,6 +43,7 @@ stage 0 skeleton until the stage 3 program is complete.
 | `claim`             | anyone, with the platform's fee payer               | pays a wallet its amount from a settled pool against a merkle proof of its payout leaf, once, into the wallet's own USDC account                                                                                                                                                    |
 | `withdraw_fees`     | treasury: the admin multisig's vault                | moves rake from the rake vault to the treasury's own USDC account                                                                                                                                                                                                                   |
 | `close`             | operator                                            | once every payout is claimed or every entry refunded, closes the pool's vault (anything left in it goes to the rake vault, the rent to whoever paid it) and marks the pool Closed; the pool account stays as the public record of both roots, so its id can never be reused         |
+| `reclaim_rent`      | anyone                                              | closes one entry or claim record of a closed pool and sends its rent back to whoever paid it; nothing can be claimed or refunded from a closed pool, so these records are no longer needed                                                                                          |
 
 The operator is the backend's hot key: it can create and lock pools but holds no other role and
 never moves money. Limits at launch: $25 per entry, $5,000 per pool, $20,000 across open pools;
