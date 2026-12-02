@@ -85,4 +85,12 @@ pub enum BracketOracleError {
     InvalidProof,
     #[msg("The claim would pay out more than the payouts total")]
     ClaimExceedsPayouts,
+    #[msg("Only the treasury can withdraw the rake")]
+    NotTreasury,
+    #[msg("The amount must be positive")]
+    ZeroAmount,
+    #[msg("The rake vault holds less than that")]
+    InsufficientFees,
+    #[msg("A pool closes only after every payout was claimed or every entry refunded")]
+    PoolNotFinished,
 }

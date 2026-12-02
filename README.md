@@ -23,9 +23,9 @@ us lives here.
 4. Anyone can download the published JSON, run `bracket-oracle-verify`, and compare both roots
    with the values on-chain.
 
-Status: stage 3 in progress since 2 December 2026. The program has its config, pools, paid
-entries, lock, void, refunds, settlement and claims; rake withdrawal and closing pools follow.
-Devnet still runs the stage 0 skeleton until the stage 3 program is complete.
+Status: stage 3 in progress since 2 December 2026. All twelve instructions are in place; fuzzing,
+the devnet run, a verifiable build and two independent reviews follow. Devnet still runs the
+stage 0 skeleton until the stage 3 program is complete.
 
 ## The program so far
 
@@ -41,6 +41,8 @@ Devnet still runs the stage 0 skeleton until the stage 3 program is complete.
 | `refund`            | anyone                                              | pays one entry of a voided pool back to the USDC associated account of its wallet and closes the entry; the rent goes back to whoever paid it                                                                                                                                       |
 | `settle`            | settler: a Squads multisig 2 of 3                   | records the payouts root of a locked pool before the scheduled final + 21 days; the program computes the rake (⌊entries × rake / 10,000⌋) and accepts the root only if payouts + rake = entries exactly; the league creator's share goes to the creator, the rest to the rake vault |
 | `claim`             | anyone, with the platform's fee payer               | pays a wallet its amount from a settled pool against a merkle proof of its payout leaf, once, into the wallet's own USDC account                                                                                                                                                    |
+| `withdraw_fees`     | treasury: the admin multisig's vault                | moves rake from the rake vault to the treasury's own USDC account                                                                                                                                                                                                                   |
+| `close`             | operator                                            | once every payout is claimed or every entry refunded, closes the pool's vault (anything left in it goes to the rake vault, the rent to whoever paid it) and marks the pool Closed; the pool account stays as the public record of both roots, so its id can never be reused         |
 
 The operator is the backend's hot key: it can create and lock pools but holds no other role and
 never moves money. Limits at launch: $25 per entry, $5,000 per pool, $20,000 across open pools;
@@ -48,7 +50,8 @@ every open pool reserves its whole limit against the $20,000.
 Deadlines are fixed in the code (`constants.rs`): the entries root must reach the pool within
 30 minutes of lock, and settlement must happen within 21 days of the scheduled final; after either
 deadline anyone can void the pool and every player takes their entry back. The pause stops only
-new pools and entries: lock, void, refunds, settlement and claims always work. Payout leaves and
+new pools and entries: lock, void, refunds, settlement, claims, rake withdrawal and closing always
+work. Payout leaves and
 their proofs are described in [packages/engine/roots](packages/engine/roots/README.md#payout-leaves);
 the engine, the program and a Python script reproduce the same test vectors.
 

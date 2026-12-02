@@ -1,4 +1,5 @@
 pub mod claim;
+pub mod close_pool;
 pub mod create_pool;
 pub mod enter;
 pub mod initialize_config;
@@ -8,8 +9,10 @@ pub mod refund;
 pub mod settle;
 pub mod update_config;
 pub mod void_pool;
+pub mod withdraw_fees;
 
 pub use claim::*;
+pub use close_pool::*;
 pub use create_pool::*;
 pub use enter::*;
 pub use initialize_config::*;
@@ -19,3 +22,4 @@ pub use refund::*;
 pub use settle::*;
 pub use update_config::*;
 pub use void_pool::*;
+pub use withdraw_fees::*;

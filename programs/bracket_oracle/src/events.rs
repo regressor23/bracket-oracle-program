@@ -118,3 +118,19 @@ pub struct Claimed {
     pub amount: u64,
     pub paid_out: u64,
 }
+
+/// The treasury took rake out of the rake vault.
+#[event]
+pub struct FeesWithdrawn {
+    pub treasury: Pubkey,
+    pub amount: u64,
+    pub remaining: u64,
+}
+
+/// A finished pool closed its vault; anything left in it went to the rake vault.
+#[event]
+pub struct PoolClosed {
+    pub pool: Pubkey,
+    pub leftover: u64,
+    pub unix_timestamp: i64,
+}
