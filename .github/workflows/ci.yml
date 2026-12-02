@@ -97,6 +97,16 @@ jobs:
             target/deploy/*.so
             target/idl/*.json
           if-no-files-found: error
+      # anchor build targets SBPF v3, while TridentSVM, the fuzzer's runtime (Agave 2.3), loads
+      # SBPF v0 programs only. The fuzzer gets the same source built for v0.
+      - name: Build the program for the fuzzer (SBPF v0)
+        run: cargo build-sbf --manifest-path programs/bracket_oracle/Cargo.toml --arch v0 --sbf-out-dir target/sbpf-v0
+      - name: Upload the SBPF v0 build
+        uses: actions/upload-artifact@v4
+        with:
+          name: bracket-oracle-program-sbpf-v0
+          path: target/sbpf-v0/bracket_oracle.so
+          if-no-files-found: error
 
   fuzz:
     name: Fuzz (Trident)
@@ -120,15 +130,13 @@ jobs:
       - name: Install Trident CLI
         if: steps.trident-cli.outputs.cache-hit != 'true'
         run: cargo install trident-cli --version "$TRIDENT_VERSION" --locked
-      # The program and IDL from the Anchor build job, so the fuzzer runs the same binary.
+      # The SBPF v0 build of the same commit from the Anchor build job (see there why v0).
       - uses: actions/download-artifact@v4
         with:
-          name: bracket-oracle-program
-          path: target
-      - name: Show the program binary
-        run: |
-          ls -la target/deploy target/idl
-          python3 -c "d=open('target/deploy/bracket_oracle.so','rb').read(); print('ELF e_flags (SBPF version):', int.from_bytes(d[48:52], 'little'))"
+          name: bracket-oracle-program-sbpf-v0
+          path: target/deploy
+      - name: Check the binary is SBPF v0
+        run: python3 -c "d=open('target/deploy/bracket_oracle.so','rb').read(); v=int.from_bytes(d[48:52],'little'); print('SBPF version', v); assert v == 0"
       - name: Fuzz every instruction against the invariants of the stage 3 spec
         working-directory: trident-tests
         env:
