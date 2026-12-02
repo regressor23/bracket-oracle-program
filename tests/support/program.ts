@@ -348,3 +348,45 @@ export async function claim(
     .instruction();
   return chain.send([ix], [sender]);
 }
+
+export async function withdrawFees(
+  chain: Chain,
+  platform: Platform,
+  amount: bigint,
+  overrides: { treasury?: KeyPairSigner; to?: Address } = {},
+) {
+  const treasury = overrides.treasury ?? platform.admin;
+  const ix = await methods('withdrawFees')(bn(amount))
+    .accountsStrict({
+      config: key(CONFIG),
+      feeVault: key(feeVaultAddress(platform.mint)),
+      treasuryToken: key(overrides.to ?? (await usdcAta(chain, platform, treasury.address))),
+      usdcMint: key(platform.mint),
+      treasury: key(treasury),
+      tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
+    })
+    .instruction();
+  return chain.send([ix], [treasury]);
+}
+
+export async function closePool(
+  chain: Chain,
+  platform: Platform,
+  pool: Address,
+  overrides: { operator?: KeyPairSigner; rentPayer?: Address } = {},
+) {
+  const operator = overrides.operator ?? platform.operator;
+  const ix = await methods('close')()
+    .accountsStrict({
+      config: key(CONFIG),
+      pool: key(pool),
+      vault: key(vaultAddress(pool)),
+      feeVault: key(feeVaultAddress(platform.mint)),
+      rentPayer: key(overrides.rentPayer ?? platform.feePayer.address),
+      usdcMint: key(platform.mint),
+      operator: key(operator),
+      tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
+    })
+    .instruction();
+  return chain.send([ix], [operator]);
+}

@@ -179,14 +179,17 @@ impl ConfigUpdate {
     }
 }
 
-/// Where a pool is in its life. Statuses only move forward: Open → Locked → Settled, and
-/// Open or Locked → Voided.
+/// Where a pool is in its life. Statuses only move forward: Open → Locked → Settled → Closed,
+/// and Open or Locked → Voided → Closed.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq, InitSpace)]
 pub enum PoolStatus {
     Open,
     Locked,
     Settled,
     Voided,
+    /// Everything was paid out or refunded and the vault is closed. The pool account stays as
+    /// the public record of its entries and payouts roots, and so its id can never be reused.
+    Closed,
 }
 
 /// One USDC pool of one round. Parameters are fixed at creation; counters move with entries,
@@ -236,6 +239,16 @@ pub struct Pool {
 
 impl Pool {
     pub const SPACE: usize = 8 + Pool::INIT_SPACE;
+
+    /// True once nothing more can leave the vault: a settled pool whose payouts were all
+    /// claimed, or a voided pool whose entries were all refunded.
+    pub fn is_finished(&self) -> bool {
+        match self.status {
+            PoolStatus::Settled => self.paid_out == self.payouts_total,
+            PoolStatus::Voided => self.refunded == self.total_entered,
+            _ => false,
+        }
+    }
 }
 
 /// Why a pool was voided.
@@ -801,7 +814,7 @@ mod tests {
 
     #[test]
     fn settled_and_voided_pools_stay_as_they_are() {
-        for status in [PoolStatus::Settled, PoolStatus::Voided] {
+        for status in [PoolStatus::Settled, PoolStatus::Voided, PoolStatus::Closed] {
             for by_settler in [true, false] {
                 assert_eq!(void_reason(status, by_settler, i64::MAX, 0, 0), None);
             }
@@ -831,5 +844,58 @@ mod tests {
         let (rake, share) = split_rake(1_234_567, 1_000, 3_333).unwrap();
         assert!(share <= rake);
         assert_eq!((rake, share), (123_456, 41_147));
+    }
+
+    fn pool(status: PoolStatus) -> Pool {
+        Pool {
+            pool_id: [1; 16],
+            contest_id: [2; 16],
+            creator: Pubkey::default(),
+            rent_payer: Pubkey::new_unique(),
+            entry_amount: 5 * USDC,
+            max_amount: 5_000 * USDC,
+            rake_bps: 1_000,
+            creator_share_bps: 0,
+            max_entries_per_wallet: 3,
+            min_players: 10,
+            lock_at: 0,
+            final_at: 0,
+            root_deadline: 0,
+            settle_deadline: 0,
+            status,
+            entries_root: [0; 32],
+            entry_count: 10,
+            player_count: 10,
+            total_entered: 50 * USDC,
+            refunded: 0,
+            payouts_root: [0; 32],
+            payouts_total: 45 * USDC,
+            paid_out: 0,
+            rake_amount: 5 * USDC,
+            bump: 255,
+            vault_bump: 254,
+            reserved: [0; 32],
+        }
+    }
+
+    #[test]
+    fn a_pool_is_finished_only_when_nothing_more_can_leave_the_vault() {
+        let mut settled = pool(PoolStatus::Settled);
+        assert!(!settled.is_finished());
+        settled.paid_out = 45 * USDC;
+        assert!(settled.is_finished());
+
+        let mut voided = pool(PoolStatus::Voided);
+        voided.refunded = 45 * USDC;
+        assert!(!voided.is_finished());
+        voided.refunded = 50 * USDC;
+        assert!(voided.is_finished());
+
+        for status in [PoolStatus::Open, PoolStatus::Locked, PoolStatus::Closed] {
+            let mut other = pool(status);
+            other.paid_out = other.payouts_total;
+            other.refunded = other.total_entered;
+            assert!(!other.is_finished());
+        }
     }
 }

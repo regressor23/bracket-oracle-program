@@ -2,7 +2,7 @@
 //!
 //! Stage 3 builds it task by task (see `SECURITY.md` and the README). So far: the config (who
 //! may do what, the only currency, the limits and the pause), pools, paid entries, lock, void,
-//! refunds, settlement and claims.
+//! refunds, settlement, claims, rake withdrawal and closing finished pools.
 
 use anchor_lang::prelude::*;
 
@@ -79,6 +79,16 @@ pub mod bracket_oracle {
     /// Pays a wallet its amount from a settled pool against a merkle proof, once. Anyone may send it.
     pub fn claim(ctx: Context<Claim>, amount: u64, proof: Vec<[u8; 32]>) -> Result<()> {
         claim_handler(ctx, amount, proof)
+    }
+
+    /// Moves rake from the rake vault to the treasury's USDC account. Signed by the treasury.
+    pub fn withdraw_fees(ctx: Context<WithdrawFees>, amount: u64) -> Result<()> {
+        withdraw_fees_handler(ctx, amount)
+    }
+
+    /// Closes the vault of a finished pool and marks the pool Closed. Signed by the operator.
+    pub fn close(ctx: Context<ClosePool>) -> Result<()> {
+        close_handler(ctx)
     }
 }
 
