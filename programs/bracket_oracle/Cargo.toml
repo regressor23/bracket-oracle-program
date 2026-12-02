@@ -16,13 +16,16 @@ cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []
 no-log-ix-name = []
-idl-build = ["anchor-lang/idl-build"]
+# anchor-spl 1.2.1 only builds its IDL types with token_2022 on; the program itself uses classic SPL Token.
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "anchor-spl/token_2022"]
 custom-heap = []
 custom-panic = []
 anchor-debug = []
 
 [dependencies]
 anchor-lang = "1.2.1"
+# Classic SPL Token only: the program never touches Token-2022 (stage 3 spec, «Мала поверхня»).
+anchor-spl = { version = "1.2.1", default-features = false, features = ["token", "solana-v3"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

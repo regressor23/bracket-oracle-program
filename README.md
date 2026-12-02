@@ -12,7 +12,7 @@ us lives here.
 | `packages/engine`         | Canonical JSON, hashing and [format templates](packages/engine/formats); scoring and payouts next |
 | `packages/verify`         | `bracket-oracle-verify` CLI: recompute hashes, formats, roots, anchors and seals yourself         |
 | `packages/anchor`         | `bracket-oracle-anchor` CLI: anchor a contest's entries root on Solana as an SPL Memo             |
-| `tests`                   | Integration tests that run the program on a local validator                                       |
+| `tests`                   | Integration tests that run the program in LiteSVM and on a local validator                        |
 
 ## How verification will work
 
@@ -23,8 +23,23 @@ us lives here.
 4. Anyone can download the published JSON, run `bracket-oracle-verify`, and compare both roots
    with the values on-chain.
 
-Status: stage 0 skeleton. The program has a single `initialize_config` instruction; pools,
-entries, settlement and claims arrive in stage 3.
+Status: stage 3 in progress since 2 December 2026. The program now has its config — roles, the
+USDC mint, limits and the pause; pools, entries, lock, settlement and claims follow task by task.
+Devnet still runs the stage 0 skeleton until the stage 3 program is complete.
+
+## The program so far
+
+| Instruction         | Signed by                                      | What it does                                                                              |
+| ------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `initialize_config` | the program's upgrade authority, once          | records the roles, the USDC mint (classic SPL Token, 6 decimals) and the limits           |
+| `update_config`     | admin: a Squads multisig with a timelock       | changes the settler, operator, treasury, limits or the pause; never the admin or the mint |
+| `pause`             | settler: a Squads multisig 2 of 3, no timelock | stops new pools and entries at once; only the admin lifts the pause                       |
+
+The operator is the backend's hot key: it can create and lock pools but holds no other role and
+never moves money. Limits at launch: $25 per entry, $5,000 per pool, $20,000 across open pools.
+Deadlines are fixed in the code (`constants.rs`): the entries root must reach the pool within
+30 minutes of lock, and settlement must happen within 21 days of the scheduled final; after either
+deadline anyone can void the pool and every player takes their entry back.
 
 ## Anchoring entries roots today
 
@@ -167,7 +182,7 @@ Major template), locked on 27 November 2026. Both transactions are signed by the
 pnpm install && pnpm test && pnpm build   # engine and verify CLI (Node.js 22)
 cargo test                                # program logic on the host
 anchor build                              # SBF build (Agave CLI + Anchor 1.2.1)
-anchor test --skip-build --validator legacy   # initialize_config on a local validator
+anchor test --skip-build --validator legacy   # LiteSVM and local-validator tests in tests/
 ```
 
 ```bash

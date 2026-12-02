@@ -15,5 +15,10 @@ bracket_oracle = "8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv"
 cluster = "localnet"
 wallet = "~/.config/solana/id.json"
 
+# Deploy through the upgradeable loader with the test wallet as the upgrade authority, as on
+# devnet: initialize_config accepts only the upgrade authority.
+[test]
+upgradeable = true
+
 [scripts]
 test = "pnpm --filter @bracket-oracle/program-tests run test:validator"
