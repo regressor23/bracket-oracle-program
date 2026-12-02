@@ -106,6 +106,8 @@ account.
 Live app: https://bracket-oracleweb-staging.up.railway.app — the free test on the PGL Major
 Singapore (CS2) runs 2–13 December.
 
+Demo video (0:51): https://www.youtube.com/watch?v=z-4wjiEtwRQ
+
 **Sealed so far**
 
 | Round                                      | Contest                                | Entries | Transaction                                                                                                                                         |
