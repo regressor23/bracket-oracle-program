@@ -20,12 +20,13 @@ import {
   setUpPlatform,
   settle,
   vaultAddress,
+  voidPool,
   type Platform,
   type Player,
 } from './support/program.js';
 
 // Stage 3, decision of 2 December 2026: `reclaim_rent` gives back the rent of the entries and
-// claim records of a closed pool.
+// claim records of a closed pool, and of the entries of a settled one (review finding 3).
 
 const START = 1_765_000_000n;
 
@@ -94,9 +95,33 @@ describe('reclaim_rent', () => {
     }
   });
 
-  it('waits until the pool is closed', async () => {
+  it('gives an entry’s rent back once the pool is settled, a claim record’s only once it is closed', async () => {
+    // The pool is settled, not closed: entries are spent, claim records still stop a second claim.
     const entry = entryAddress(pool, players[2]!.signer.address, 0);
-    expectCode(await reclaimRent(chain, platform, pool, { entry }), 'PoolNotClosed');
+    const before = chain.lamports(platform.feePayer.address);
+    const rent = chain.lamports(entry);
+    expectOk(await reclaimRent(chain, platform, pool, { entry, sender: stranger }));
+    expect(chain.lamports(platform.feePayer.address)).toBe(before + rent);
+
+    const claimStatus = claimAddress(pool, players[0]!.signer.address);
+    expectCode(await reclaimRent(chain, platform, pool, { claimStatus }), 'PoolNotClosed');
+    expect(chain.svm.getAccount(claimStatus).exists).toBe(true);
+  });
+
+  it('keeps the entries of open, locked and voided pools', async () => {
+    const params = publicPool(chain, { minPlayers: 1 });
+    const at = poolAddress(params.poolId);
+    expectOk(await createPool(chain, platform, params));
+    const player = await newPlayer(chain, platform);
+    expectOk(await enter(chain, platform, at, player, 0));
+    const entry = entryAddress(at, player.signer.address, 0);
+    expectCode(await reclaimRent(chain, platform, at, { entry }), 'PoolNotClosed');
+    chain.setTime(params.lockAt);
+    expectOk(await lockPool(chain, platform, at));
+    expectCode(await reclaimRent(chain, platform, at, { entry }), 'PoolNotClosed');
+    // A voided pool still owes the refund that this entry records.
+    expectOk(await voidPool(chain, at, platform.settler));
+    expectCode(await reclaimRent(chain, platform, at, { entry }), 'PoolNotClosed');
     expect(chain.svm.getAccount(entry).exists).toBe(true);
   });
 

@@ -226,6 +226,151 @@ pub mod bracket_oracle {
     }
 
     // ....................................................................
+    // Instruction: ClaimCreator
+    // ....................................................................
+
+    /// Main instruction struct for ClaimCreator
+    pub struct ClaimCreatorInstruction {
+        pub accounts: ClaimCreatorInstructionAccountMetas,
+        pub data: ClaimCreatorInstructionData,
+        pub remaining_accounts: Vec<AccountMeta>,
+    }
+
+    /// Account metadata for ClaimCreator instruction
+    #[derive(Debug, Clone, Default)]
+    pub struct ClaimCreatorInstructionAccountMetas {
+        pub config: AccountMeta,
+
+        pub pool: AccountMeta,
+
+        pub vault: AccountMeta,
+
+        pub creator_token: AccountMeta,
+
+        pub usdc_mint: AccountMeta,
+
+        pub token_program: AccountMeta,
+    }
+
+    /// Account pubkeys for ClaimCreator instruction
+    #[derive(Debug, Clone)]
+    pub struct ClaimCreatorInstructionAccounts {
+        pub config: Pubkey,
+
+        pub pool: Pubkey,
+
+        pub vault: Pubkey,
+
+        pub creator_token: Pubkey,
+
+        pub usdc_mint: Pubkey,
+    }
+
+    impl ClaimCreatorInstructionAccounts {
+        pub fn new(
+            config: Pubkey,
+
+            pool: Pubkey,
+
+            vault: Pubkey,
+
+            creator_token: Pubkey,
+
+            usdc_mint: Pubkey,
+        ) -> Self {
+            Self {
+                config,
+
+                pool,
+
+                vault,
+
+                creator_token,
+
+                usdc_mint,
+            }
+        }
+    }
+
+    /// Instruction data for ClaimCreator
+    #[derive(Debug, BorshDeserialize, BorshSerialize, Clone)]
+    pub struct ClaimCreatorInstructionData {}
+
+    impl ClaimCreatorInstructionData {
+        pub fn new() -> Self {
+            Self {}
+        }
+    }
+
+    /// Implementation for ClaimCreatorInstruction
+    impl ClaimCreatorInstruction {
+        fn discriminator() -> [u8; 8] {
+            [231u8, 240u8, 197u8, 249u8, 244u8, 10u8, 21u8, 59u8]
+        }
+
+        pub fn data(data: ClaimCreatorInstructionData) -> Self {
+            Self {
+                accounts: ClaimCreatorInstructionAccountMetas::default(),
+                data,
+                remaining_accounts: Vec::new(),
+            }
+        }
+
+        pub fn accounts(mut self, accounts: ClaimCreatorInstructionAccounts) -> Self {
+            self.accounts.config = AccountMeta::new_readonly(accounts.config, false);
+
+            self.accounts.pool = AccountMeta::new(accounts.pool, false);
+
+            self.accounts.vault = AccountMeta::new(accounts.vault, false);
+
+            self.accounts.creator_token = AccountMeta::new(accounts.creator_token, false);
+
+            self.accounts.usdc_mint = AccountMeta::new_readonly(accounts.usdc_mint, false);
+
+            self.accounts.token_program = AccountMeta::new_readonly(
+                pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
+                false,
+            );
+
+            self
+        }
+
+        pub fn remaining_accounts(mut self, accounts: Vec<AccountMeta>) -> Self {
+            self.remaining_accounts = accounts;
+            self
+        }
+
+        fn to_account_metas(&self) -> Vec<AccountMeta> {
+            let mut metas = Vec::new();
+
+            metas.push(self.accounts.config.clone());
+
+            metas.push(self.accounts.pool.clone());
+
+            metas.push(self.accounts.vault.clone());
+
+            metas.push(self.accounts.creator_token.clone());
+
+            metas.push(self.accounts.usdc_mint.clone());
+
+            metas.push(self.accounts.token_program.clone());
+
+            metas.extend(self.remaining_accounts.clone());
+            metas
+        }
+
+        pub fn instruction(&self) -> Instruction {
+            let mut buffer: Vec<u8> = Vec::new();
+
+            buffer.extend_from_slice(&Self::discriminator());
+
+            self.data.serialize(&mut buffer).unwrap();
+
+            Instruction::new_with_bytes(program_id(), &buffer, self.to_account_metas())
+        }
+    }
+
+    // ....................................................................
     // Instruction: Close
     // ....................................................................
 
@@ -975,11 +1120,21 @@ pub mod bracket_oracle {
     #[derive(Debug, BorshDeserialize, BorshSerialize, Clone)]
     pub struct LockInstructionData {
         pub entries_root: [u8; 32],
+
+        pub entry_count: u32,
+
+        pub total_entered: u64,
     }
 
     impl LockInstructionData {
-        pub fn new(entries_root: [u8; 32]) -> Self {
-            Self { entries_root }
+        pub fn new(entries_root: [u8; 32], entry_count: u32, total_entered: u64) -> Self {
+            Self {
+                entries_root,
+
+                entry_count,
+
+                total_entered,
+            }
         }
     }
 
@@ -1435,8 +1590,6 @@ pub mod bracket_oracle {
 
         pub fee_vault: AccountMeta,
 
-        pub creator_token: AccountMeta,
-
         pub usdc_mint: AccountMeta,
 
         pub settler: AccountMeta,
@@ -1455,8 +1608,6 @@ pub mod bracket_oracle {
 
         pub fee_vault: Pubkey,
 
-        pub creator_token: Pubkey,
-
         pub usdc_mint: Pubkey,
 
         pub settler: Pubkey,
@@ -1472,8 +1623,6 @@ pub mod bracket_oracle {
 
             fee_vault: Pubkey,
 
-            creator_token: Pubkey,
-
             usdc_mint: Pubkey,
 
             settler: Pubkey,
@@ -1486,8 +1635,6 @@ pub mod bracket_oracle {
                 vault,
 
                 fee_vault,
-
-                creator_token,
 
                 usdc_mint,
 
@@ -1537,8 +1684,6 @@ pub mod bracket_oracle {
 
             self.accounts.fee_vault = AccountMeta::new(accounts.fee_vault, false);
 
-            self.accounts.creator_token = AccountMeta::new(accounts.creator_token, false);
-
             self.accounts.usdc_mint = AccountMeta::new_readonly(accounts.usdc_mint, false);
 
             self.accounts.settler = AccountMeta::new_readonly(accounts.settler, true);
@@ -1566,8 +1711,6 @@ pub mod bracket_oracle {
             metas.push(self.accounts.vault.clone());
 
             metas.push(self.accounts.fee_vault.clone());
-
-            metas.push(self.accounts.creator_token.clone());
 
             metas.push(self.accounts.usdc_mint.clone());
 
@@ -2031,7 +2174,9 @@ pub struct Config {
 
     pub fee_vault_bump: u8,
 
-    pub reserved: [u8; 63],
+    pub max_creator_share_bps: u16,
+
+    pub reserved: [u8; 61],
 }
 
 impl Config {
@@ -2062,7 +2207,9 @@ impl Config {
 
         fee_vault_bump: u8,
 
-        reserved: [u8; 63],
+        max_creator_share_bps: u16,
+
+        reserved: [u8; 61],
     ) -> Self {
         Self {
             admin,
@@ -2091,6 +2238,8 @@ impl Config {
 
             fee_vault_bump,
 
+            max_creator_share_bps,
+
             reserved,
         }
     }
@@ -2116,6 +2265,8 @@ pub struct ConfigInitialized {
     pub max_open_amount: u64,
 
     pub max_rake_bps: u16,
+
+    pub max_creator_share_bps: u16,
 }
 
 impl ConfigInitialized {
@@ -2137,6 +2288,8 @@ impl ConfigInitialized {
         max_open_amount: u64,
 
         max_rake_bps: u16,
+
+        max_creator_share_bps: u16,
     ) -> Self {
         Self {
             admin,
@@ -2156,6 +2309,8 @@ impl ConfigInitialized {
             max_open_amount,
 
             max_rake_bps,
+
+            max_creator_share_bps,
         }
     }
 }
@@ -2170,6 +2325,8 @@ pub struct ConfigLimits {
     pub max_open_amount: u64,
 
     pub max_rake_bps: u16,
+
+    pub max_creator_share_bps: u16,
 }
 
 impl ConfigLimits {
@@ -2181,6 +2338,8 @@ impl ConfigLimits {
         max_open_amount: u64,
 
         max_rake_bps: u16,
+
+        max_creator_share_bps: u16,
     ) -> Self {
         Self {
             max_entry_amount,
@@ -2190,6 +2349,8 @@ impl ConfigLimits {
             max_open_amount,
 
             max_rake_bps,
+
+            max_creator_share_bps,
         }
     }
 }
@@ -2237,6 +2398,8 @@ pub struct ConfigUpdate {
 
     pub max_rake_bps: Option<u16>,
 
+    pub max_creator_share_bps: Option<u16>,
+
     pub paused: Option<bool>,
 }
 
@@ -2256,6 +2419,8 @@ impl ConfigUpdate {
 
         max_rake_bps: Option<u16>,
 
+        max_creator_share_bps: Option<u16>,
+
         paused: Option<bool>,
     ) -> Self {
         Self {
@@ -2272,6 +2437,8 @@ impl ConfigUpdate {
             max_open_amount,
 
             max_rake_bps,
+
+            max_creator_share_bps,
 
             paused,
         }
@@ -2295,6 +2462,8 @@ pub struct ConfigUpdated {
 
     pub max_rake_bps: u16,
 
+    pub max_creator_share_bps: u16,
+
     pub paused: bool,
 }
 
@@ -2314,6 +2483,8 @@ impl ConfigUpdated {
 
         max_rake_bps: u16,
 
+        max_creator_share_bps: u16,
+
         paused: bool,
     ) -> Self {
         Self {
@@ -2330,6 +2501,8 @@ impl ConfigUpdated {
             max_open_amount,
 
             max_rake_bps,
+
+            max_creator_share_bps,
 
             paused,
         }
@@ -2408,6 +2581,28 @@ impl CreatePoolParams {
             lock_at,
 
             final_at,
+        }
+    }
+}
+
+/// Custom struct: CreatorPaid
+#[derive(Debug, BorshDeserialize, BorshSerialize, Clone)]
+pub struct CreatorPaid {
+    pub pool: Pubkey,
+
+    pub creator: Pubkey,
+
+    pub amount: u64,
+}
+
+impl CreatorPaid {
+    pub fn new(pool: Pubkey, creator: Pubkey, amount: u64) -> Self {
+        Self {
+            pool,
+
+            creator,
+
+            amount,
         }
     }
 }
@@ -2605,7 +2800,9 @@ pub struct Pool {
 
     pub vault_bump: u8,
 
-    pub reserved: [u8; 32],
+    pub creator_owed: u64,
+
+    pub reserved: [u8; 24],
 }
 
 impl Pool {
@@ -2662,7 +2859,9 @@ impl Pool {
 
         vault_bump: u8,
 
-        reserved: [u8; 32],
+        creator_owed: u64,
+
+        reserved: [u8; 24],
     ) -> Self {
         Self {
             pool_id,
@@ -2716,6 +2915,8 @@ impl Pool {
             bump,
 
             vault_bump,
+
+            creator_owed,
 
             reserved,
         }

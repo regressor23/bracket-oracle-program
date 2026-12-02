@@ -1,7 +1,7 @@
 import { BN } from '@anchor-lang/core';
 import { address, generateKeyPairSigner, type Address, type KeyPairSigner } from '@solana/kit';
 import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
-import { PublicKey } from '@solana/web3.js';
+import { PublicKey, TransactionInstruction } from '@solana/web3.js';
 import { expect } from 'vitest';
 import { errorCode, key, methods, PROGRAM_ID, USDC, type Chain, type Sent } from './chain.js';
 
@@ -33,6 +33,7 @@ export const launchLimits = {
   maxPoolAmount: 5_000n * USDC,
   maxOpenAmount: 20_000n * USDC,
   maxRakeBps: 1_000,
+  maxCreatorShareBps: 3_000,
 };
 
 export function expectOk(sent: Sent) {
@@ -83,6 +84,7 @@ export async function setUpPlatform(chain: Chain): Promise<Platform> {
       maxPoolAmount: bn(launchLimits.maxPoolAmount),
       maxOpenAmount: bn(launchLimits.maxOpenAmount),
       maxRakeBps: launchLimits.maxRakeBps,
+      maxCreatorShareBps: launchLimits.maxCreatorShareBps,
     },
   )
     .accountsStrict({
@@ -238,14 +240,22 @@ export async function enter(
   return chain.send([ix], [platform.feePayer, player.signer]);
 }
 
+/**
+ * Locks a pool. Like the backend, it names the entries the root was built from; by default the
+ * ones the pool holds now, so pass `built` to lock with a stale snapshot.
+ */
 export async function lockPool(
   chain: Chain,
   platform: Platform,
   pool: Address,
   root: Uint8Array = new Uint8Array(32).fill(9),
   operator: KeyPairSigner = platform.operator,
+  built: { entryCount?: number; totalEntered?: bigint } = {},
 ) {
-  const ix = await methods('lock')(Array.from(root))
+  const state = chain.fetch<{ entryCount: number; totalEntered: BN }>('pool', pool);
+  const entryCount = built.entryCount ?? state?.entryCount ?? 0;
+  const totalEntered = built.totalEntered ?? BigInt(state?.totalEntered.toString() ?? '0');
+  const ix = await methods('lock')(Array.from(root), entryCount, bn(totalEntered))
     .accountsStrict({ config: key(CONFIG), pool: key(pool), operator: key(operator) })
     .instruction();
   return chain.send([ix], [operator]);
@@ -256,6 +266,28 @@ export async function voidPool(chain: Chain, pool: Address, by: KeyPairSigner) {
     .accountsStrict({ config: key(CONFIG), pool: key(pool), authority: key(by) })
     .instruction();
   return chain.send([ix], [by]);
+}
+
+/**
+ * Classic SPL Token `SetAuthority(AccountOwner)`: the owner of a token account, an associated one
+ * included, hands it to another key. The reviews of December 2026 used it to block payments.
+ */
+export async function setTokenOwner(
+  chain: Chain,
+  account: Address,
+  owner: KeyPairSigner,
+  newOwner: Address,
+) {
+  const ix = new TransactionInstruction({
+    programId: key(TOKEN_PROGRAM_ADDRESS),
+    keys: [
+      { pubkey: key(account), isSigner: false, isWritable: true },
+      { pubkey: key(owner), isSigner: true, isWritable: false },
+    ],
+    // SetAuthority = 6, AccountOwner = 2, Some(new owner).
+    data: Buffer.concat([Buffer.from([6, 2, 1]), key(newOwner).toBuffer()]),
+  });
+  return chain.send([ix], [owner]);
 }
 
 /** The wallet's USDC associated token account, created empty if it does not exist yet. */
@@ -302,24 +334,42 @@ export async function settle(
   pool: Address,
   root: string,
   total: bigint,
-  options: { settler?: KeyPairSigner; creatorToken?: Address | null } = {},
+  options: { settler?: KeyPairSigner } = {},
 ) {
   const settler = options.settler ?? platform.settler;
-  // Anchor takes `null` for an optional account that is left out.
-  const accounts: Record<string, PublicKey | null> = {
-    config: key(CONFIG),
-    pool: key(pool),
-    vault: key(vaultAddress(pool)),
-    feeVault: key(feeVaultAddress(platform.mint)),
-    creatorToken: options.creatorToken ? key(options.creatorToken) : null,
-    usdcMint: key(platform.mint),
-    settler: key(settler),
-    tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
-  };
   const ix = await methods('settle')(hexBytes(root), bn(total))
-    .accountsStrict(accounts as never)
+    .accountsStrict({
+      config: key(CONFIG),
+      pool: key(pool),
+      vault: key(vaultAddress(pool)),
+      feeVault: key(feeVaultAddress(platform.mint)),
+      usdcMint: key(platform.mint),
+      settler: key(settler),
+      tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
+    })
     .instruction();
   return chain.send([ix], [settler]);
+}
+
+/** Pays a settled league's creator its share of the rake; anyone may send it. */
+export async function claimCreator(
+  chain: Chain,
+  platform: Platform,
+  pool: Address,
+  creator: Address,
+  overrides: { creatorToken?: Address; sender?: KeyPairSigner } = {},
+) {
+  const ix = await methods('claimCreator')()
+    .accountsStrict({
+      config: key(CONFIG),
+      pool: key(pool),
+      vault: key(vaultAddress(pool)),
+      creatorToken: key(overrides.creatorToken ?? (await usdcAta(chain, platform, creator))),
+      usdcMint: key(platform.mint),
+      tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
+    })
+    .instruction();
+  return chain.send([ix], [overrides.sender ?? platform.feePayer]);
 }
 
 export async function claim(

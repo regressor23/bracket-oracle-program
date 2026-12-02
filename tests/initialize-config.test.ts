@@ -79,6 +79,7 @@ function initializeConfig(mint: PublicKey) {
       maxPoolAmount: new BN(5_000 * usdc),
       maxOpenAmount: new BN(20_000 * usdc),
       maxRakeBps: 1_000,
+      maxCreatorShareBps: 3_000,
     },
   )
     .accountsStrict({

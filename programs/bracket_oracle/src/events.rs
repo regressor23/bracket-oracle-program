@@ -14,6 +14,7 @@ pub struct ConfigInitialized {
     pub max_pool_amount: u64,
     pub max_open_amount: u64,
     pub max_rake_bps: u16,
+    pub max_creator_share_bps: u16,
 }
 
 /// The admin changed roles, limits or the pause; the state after the change.
@@ -26,6 +27,7 @@ pub struct ConfigUpdated {
     pub max_pool_amount: u64,
     pub max_open_amount: u64,
     pub max_rake_bps: u16,
+    pub max_creator_share_bps: u16,
     pub paused: bool,
 }
 
@@ -98,7 +100,8 @@ pub struct Refunded {
     pub refunded: u64,
 }
 
-/// The settler recorded the payouts root; the rake left the vault.
+/// The settler recorded the payouts root; the treasury's part of the rake left the vault, and a
+/// league creator's part stays in it until `claim_creator`.
 #[event]
 pub struct PoolSettled {
     pub pool: Pubkey,
@@ -119,6 +122,14 @@ pub struct Claimed {
     pub paid_out: u64,
 }
 
+/// A league creator took its share of the rake.
+#[event]
+pub struct CreatorPaid {
+    pub pool: Pubkey,
+    pub creator: Pubkey,
+    pub amount: u64,
+}
+
 /// The treasury took rake out of the rake vault.
 #[event]
 pub struct FeesWithdrawn {
@@ -135,7 +146,8 @@ pub struct PoolClosed {
     pub unix_timestamp: i64,
 }
 
-/// An entry or a claim record of a closed pool was closed; its rent went back to its payer.
+/// An entry of a settled or closed pool, or a claim record of a closed pool, was closed; its rent
+/// went back to its payer.
 #[event]
 pub struct RentReclaimed {
     pub pool: Pubkey,

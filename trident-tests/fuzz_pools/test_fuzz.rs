@@ -3,9 +3,9 @@
 //!
 //! Each iteration starts from an empty chain: a USDC mint, a config with launch limits, six
 //! funded players, a league creator. Flows then create pools with random (often invalid)
-//! parameters, take entries, move the clock, lock, void, refund, settle with correct and wrong
-//! payout roots, claim with real and forged proofs, withdraw rake, close pools, reclaim rent and
-//! pause. Signers are drawn from the right role and from everyone else: Trident does not check
+//! parameters, take entries, move the clock, lock with true and stale entry counts, void, refund,
+//! settle with correct and wrong payout roots, claim with real and forged proofs, pay league
+//! creators, withdraw rake, close pools, reclaim rent and pause. Signers are drawn from the right role and from everyone else: Trident does not check
 //! signatures, so every account the instruction marks as a signer counts as signed, which is
 //! exactly the attacker the program must refuse.
 //!
@@ -30,6 +30,9 @@ const MAX_ENTRY: u64 = 25 * USDC;
 const MAX_POOL: u64 = 5_000 * USDC;
 const MAX_OPEN: u64 = 20_000 * USDC;
 const MAX_RAKE_BPS: u16 = 1_000;
+const MAX_CREATOR_SHARE_BPS: u16 = 3_000;
+const MAX_LOCK_LEAD: i64 = 60 * 86_400;
+const MAX_ROUND: i64 = 45 * 86_400;
 /// Matches `upgrade_authority` in Trident.toml: [7; 32] in base58.
 const DEPLOYER: Pubkey = Pubkey::new_from_array([7; 32]);
 const TOKEN_PROGRAM: Pubkey = pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
@@ -50,6 +53,9 @@ struct PoolModel {
     claimed: Vec<usize>,
     refunded: Vec<(usize, u8)>,
     reclaimed: Vec<Pubkey>,
+    /// The creator's share recorded at settle, and whether `claim_creator` paid it.
+    creator_share: u64,
+    creator_paid: bool,
     /// Status rank last seen: 0 Open, 1 Locked, 2 Settled, 3 Voided, 4 Closed.
     status: u8,
 }
@@ -319,6 +325,7 @@ impl FuzzTest {
                     max_pool_amount: MAX_POOL,
                     max_open_amount: MAX_OPEN,
                     max_rake_bps: MAX_RAKE_BPS,
+                    max_creator_share_bps: MAX_CREATOR_SHARE_BPS,
                 },
             ),
         )
@@ -358,10 +365,14 @@ impl FuzzTest {
         // Three times in four a pool the rules allow, otherwise anything at all.
         let sensible = self.trident.random_from_range(0..4u8) > 0;
         let league = self.trident.random_bool();
-        let creator = if league {
+        // A league names the league creator; now and then a role key tries to be one.
+        let creator = if !league {
+            Pubkey::default()
+        } else if self.trident.random_from_range(0..8u8) > 0 {
             self.world.creator
         } else {
-            Pubkey::default()
+            [self.world.admin, self.world.settler, self.world.operator]
+                [self.trident.random_from_range(0..3usize)]
         };
         let (
             entry_amount,
@@ -385,7 +396,7 @@ impl FuzzTest {
                 max_amount,
                 self.trident.random_from_range(0..=MAX_RAKE_BPS),
                 if league {
-                    self.trident.random_from_range(0..=10_000u16)
+                    self.trident.random_from_range(0..=MAX_CREATOR_SHARE_BPS)
                 } else {
                     0
                 },
@@ -395,7 +406,17 @@ impl FuzzTest {
                 lock_at + self.trident.random_from_range(0..5 * 86_400i64),
             )
         } else {
-            let lock_at = now + self.trident.random_from_range(-300..7_200i64);
+            // Mostly near now, sometimes around the 60-day limit, with rounds around 45 days.
+            let lock_at = if self.trident.random_from_range(0..4u8) > 0 {
+                now + self.trident.random_from_range(-300..7_200i64)
+            } else {
+                now + MAX_LOCK_LEAD + self.trident.random_from_range(-2..3i64)
+            };
+            let round = if self.trident.random_from_range(0..4u8) > 0 {
+                self.trident.random_from_range(-60..(5 * 86_400i64))
+            } else {
+                MAX_ROUND + self.trident.random_from_range(-2..3i64)
+            };
             (
                 self.trident.random_from_range(0..30 * USDC),
                 self.trident.random_from_range(0..6_000u64) * USDC,
@@ -404,7 +425,7 @@ impl FuzzTest {
                 self.trident.random_from_range(0..5u8),
                 self.trident.random_from_range(0..5u32),
                 lock_at,
-                lock_at + self.trident.random_from_range(-60..(5 * 86_400i64)),
+                lock_at + round,
             )
         };
         let operator = self.world.operator;
@@ -448,11 +469,15 @@ impl FuzzTest {
             && rake_bps <= MAX_RAKE_BPS
             && creator_share_bps <= 10_000
             && (creator != Pubkey::default() || creator_share_bps == 0)
+            && creator_share_bps <= MAX_CREATOR_SHARE_BPS
+            && ![self.world.admin, self.world.settler, self.world.operator].contains(&creator)
             && (1..=3).contains(&entries_per_wallet)
             && min_players >= 1
             && (min_players as u64) * entry_amount <= max_amount
             && lock_at > now
+            && lock_at - now <= MAX_LOCK_LEAD
             && final_at >= lock_at
+            && final_at - lock_at <= MAX_ROUND
             && open_before + max_amount <= MAX_OPEN;
         assert_eq!(ok, valid, "create_pool accepted = {ok}, rules say {valid}");
         if ok {
@@ -467,13 +492,15 @@ impl FuzzTest {
                 claimed: vec![],
                 refunded: vec![],
                 reclaimed: vec![],
+                creator_share: 0,
+                creator_paid: false,
                 status: 0,
             });
         }
         self.check();
     }
 
-    #[flow(weight = 24)]
+    #[flow(weight = 22)]
     fn enter(&mut self) {
         let Some(p) = self.pick_pool_in(&[0]) else {
             return;
@@ -586,21 +613,40 @@ impl FuzzTest {
         }
         let before = self.pool_state(&model.address).expect("pool");
         let now = self.now();
-        let ix =
-            bracket_oracle::LockInstruction::data(bracket_oracle::LockInstructionData::new(root))
-                .accounts(bracket_oracle::LockInstructionAccounts::new(
-                    self.world.config,
-                    model.address,
-                    signer,
-                ))
-                .instruction();
+        // Mostly the entries the pool holds; sometimes a stale snapshot, as if an entry landed
+        // after the backend built the root.
+        let (entry_count, total_entered) = match self.trident.random_from_range(0..6u8) {
+            0 => (before.entry_count.saturating_sub(1), before.total_entered),
+            1 => (
+                before.entry_count,
+                before.total_entered.saturating_sub(model.entry_amount),
+            ),
+            _ => (before.entry_count, before.total_entered),
+        };
+        let ix = bracket_oracle::LockInstruction::data(bracket_oracle::LockInstructionData::new(
+            root,
+            entry_count,
+            total_entered,
+        ))
+        .accounts(bracket_oracle::LockInstructionAccounts::new(
+            self.world.config,
+            model.address,
+            signer,
+        ))
+        .instruction();
         let ok = self.send(ix, "lock");
 
         let too_few = before.player_count < before.min_players;
+        let matches = entry_count == before.entry_count && total_entered == before.total_entered;
         let valid = signer == operator
             && rank(&before.status) == 0
             && now < before.lock_at + ROOT_DEADLINE
-            && (too_few || root != [0; 32]);
+            && if too_few {
+                // Voided for too few players only from lock time on.
+                now >= before.lock_at
+            } else {
+                root != [0; 32] && matches
+            };
         assert_eq!(ok, valid, "lock accepted = {ok}, rules say {valid}");
         if ok {
             let after = self.pool_state(&model.address).unwrap();
@@ -744,13 +790,6 @@ impl FuzzTest {
 
         let settler = self.world.settler;
         let signer = self.signer_or_other(settler);
-        let give_creator =
-            before.creator != Pubkey::default() && self.trident.random_from_range(0..6u8) > 0;
-        let creator_token = if give_creator {
-            self.world.creator_ata
-        } else {
-            bracket_oracle::program_id()
-        };
         let fee_before = self.tokens(&self.world.fee_vault.clone()).unwrap();
         let creator_before = self.tokens(&self.world.creator_ata.clone()).unwrap();
         let now = self.now();
@@ -763,18 +802,17 @@ impl FuzzTest {
             model.address,
             model.vault,
             self.world.fee_vault,
-            creator_token,
             self.world.mint,
             signer,
         ))
         .instruction();
         let ok = self.send(ix, "settle");
 
+        // No account outside the program takes part, so only these rules decide.
         let valid = signer == settler
             && rank(&before.status) == 1
             && now < before.final_at + SETTLE_DEADLINE
-            && total + rake == before.total_entered
-            && (creator_share == 0 || give_creator);
+            && total + rake == before.total_entered;
         assert_eq!(ok, valid, "settle accepted = {ok}, rules say {valid}");
         if ok {
             let fee_vault = self.world.fee_vault;
@@ -783,10 +821,11 @@ impl FuzzTest {
                 self.tokens(&fee_vault).unwrap(),
                 fee_before + rake - creator_share
             );
-            assert_eq!(
-                self.tokens(&creator_ata).unwrap(),
-                creator_before + creator_share
-            );
+            // The creator's part stays in the vault until `claim_creator`.
+            assert_eq!(self.tokens(&creator_ata).unwrap(), creator_before);
+            let after = self.pool_state(&model.address).unwrap();
+            assert_eq!(after.creator_owed, creator_share, "settle: creator owed");
+            self.world.pools[p].creator_share = creator_share;
             self.world.pools[p].payouts = winners
                 .iter()
                 .zip(amounts)
@@ -797,7 +836,7 @@ impl FuzzTest {
         self.check();
     }
 
-    #[flow(weight = 12)]
+    #[flow(weight = 11)]
     fn claim(&mut self) {
         let Some(p) = self.pick_pool_in(&[2]) else {
             return;
@@ -860,6 +899,50 @@ impl FuzzTest {
         self.check();
     }
 
+    #[flow(weight = 3)]
+    fn claim_creator(&mut self) {
+        let Some(p) = self.pick_pool_in(&[2]) else {
+            return;
+        };
+        let model = self.world.pools[p].clone();
+        let before = self.pool_state(&model.address).expect("pool");
+        // Mostly the creator's own account; sometimes a player's.
+        let creator_ata = self.world.creator_ata;
+        let target = if self.trident.random_from_range(0..5u8) > 0 {
+            creator_ata
+        } else {
+            self.world.players[self.trident.random_from_range(0..PLAYERS)].1
+        };
+        let balance = self.tokens(&target).unwrap();
+        let ix = bracket_oracle::ClaimCreatorInstruction::data(
+            bracket_oracle::ClaimCreatorInstructionData::new(),
+        )
+        .accounts(bracket_oracle::ClaimCreatorInstructionAccounts::new(
+            self.world.config,
+            model.address,
+            model.vault,
+            target,
+            self.world.mint,
+        ))
+        .instruction();
+        let ok = self.send(ix, "claim_creator");
+
+        let valid = rank(&before.status) == 2
+            && model.creator_share > 0
+            && !model.creator_paid
+            && before.creator == self.world.creator
+            && target == creator_ata;
+        assert_eq!(
+            ok, valid,
+            "claim_creator accepted = {ok}, rules say {valid}"
+        );
+        if ok {
+            assert_eq!(self.tokens(&target).unwrap(), balance + model.creator_share);
+            self.world.pools[p].creator_paid = true;
+        }
+        self.check();
+    }
+
     #[flow(weight = 4)]
     fn withdraw_fees(&mut self) {
         let admin = self.world.admin;
@@ -916,7 +999,7 @@ impl FuzzTest {
                 .instruction();
         let ok = self.send(ix, "close");
         let finished = match rank(&before.status) {
-            2 => before.paid_out == before.payouts_total,
+            2 => before.paid_out == before.payouts_total && before.creator_owed == 0,
             3 => before.refunded == before.total_entered,
             _ => false,
         };
@@ -933,7 +1016,7 @@ impl FuzzTest {
 
     #[flow(weight = 5)]
     fn reclaim_rent(&mut self) {
-        let Some(p) = self.pick_pool_in(&[4]) else {
+        let Some(p) = self.pick_pool_in(&[2, 4]) else {
             return;
         };
         let model = self.world.pools[p].clone();
@@ -968,7 +1051,9 @@ impl FuzzTest {
         ))
         .instruction();
         let ok = self.send(ix, "reclaim_rent");
-        let valid = rank(&before.status) == 4 && exists;
+        // An entry once the pool is settled or closed; a claim record only once it is closed.
+        let status = rank(&before.status);
+        let valid = exists && (status == 4 || (status == 2 && entry != none));
         assert_eq!(ok, valid, "reclaim_rent accepted = {ok}, rules say {valid}");
         if ok {
             self.world.pools[p].reclaimed.push(target);
@@ -1003,6 +1088,7 @@ impl FuzzTest {
                 max_pool_amount: None,
                 max_open_amount: None,
                 max_rake_bps: None,
+                max_creator_share_bps: None,
                 paused: Some(false),
             };
             (
@@ -1056,8 +1142,10 @@ impl FuzzTest {
             } else {
                 let vault = vault.expect("an open pool has a vault");
                 tokens += vault;
-                // 1. The vault holds exactly what entered and has not left.
-                let owed = pool.total_entered - pool.refunded - pool.paid_out - pool.rake_amount;
+                // 1. The vault holds exactly what entered and has not left; a league creator's
+                // unpaid share is still in it.
+                let owed = pool.total_entered - pool.refunded - pool.paid_out - pool.rake_amount
+                    + pool.creator_owed;
                 assert_eq!(vault, owed, "pool {i}: vault {vault} != owed {owed}");
             }
             match status {
@@ -1072,6 +1160,17 @@ impl FuzzTest {
                     assert!(
                         pool.paid_out <= pool.payouts_total,
                         "pool {i}: paid out too much"
+                    );
+                    // The creator is owed its share until paid, once, and never more.
+                    let expected = if model.creator_paid {
+                        0
+                    } else {
+                        model.creator_share
+                    };
+                    assert_eq!(pool.creator_owed, expected, "pool {i}: creator owed");
+                    assert!(
+                        pool.creator_owed <= pool.rake_amount,
+                        "pool {i}: creator owed above the rake"
                     );
                 }
                 3 => {

@@ -1,4 +1,5 @@
 pub mod claim;
+pub mod claim_creator;
 pub mod close_pool;
 pub mod create_pool;
 pub mod enter;
@@ -13,6 +14,7 @@ pub mod void_pool;
 pub mod withdraw_fees;
 
 pub use claim::*;
+pub use claim_creator::*;
 pub use close_pool::*;
 pub use create_pool::*;
 pub use enter::*;

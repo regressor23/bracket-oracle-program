@@ -7,7 +7,10 @@ use crate::events::PoolSettled;
 use crate::state::{split_rake, Config, Pool, PoolStatus};
 
 /// Signed by the settler multisig (2 of 3). The program computes the rake itself and accepts a
-/// payouts root only when the payouts and the rake add up to the entries exactly.
+/// payouts root only when the payouts and the rake add up to the entries exactly. The treasury's
+/// part of the rake goes to the rake vault; a league creator's part stays in the vault for
+/// `claim_creator`, so no account outside the program can stop a settlement (review finding 1,
+/// December 2026).
 #[derive(Accounts)]
 pub struct Settle<'info> {
     #[account(
@@ -24,15 +27,6 @@ pub struct Settle<'info> {
     pub vault: Account<'info, TokenAccount>,
     #[account(mut, seeds = [FEES_SEED, usdc_mint.key().as_ref()], bump = config.fee_vault_bump)]
     pub fee_vault: Account<'info, TokenAccount>,
-    /// The league creator's USDC associated token account; needed only when the pool has a
-    /// creator share.
-    #[account(
-        mut,
-        associated_token::mint = usdc_mint,
-        associated_token::authority = pool.creator,
-        associated_token::token_program = token_program,
-    )]
-    pub creator_token: Option<Account<'info, TokenAccount>>,
     pub usdc_mint: Account<'info, Mint>,
     pub settler: Signer<'info>,
     pub token_program: Program<'info, Token>,
@@ -68,19 +62,6 @@ pub fn settle_handler(
     let pool_id = pool.pool_id;
     let bump = pool.bump;
     let signer_seeds: &[&[&[u8]]] = &[&[POOL_SEED, pool_id.as_ref(), &[bump]]];
-    if creator_share > 0 {
-        let creator_token = ctx
-            .accounts
-            .creator_token
-            .as_ref()
-            .ok_or(BracketOracleError::MissingCreatorAccount)?;
-        pay_from_vault(
-            ctx.accounts,
-            creator_token.to_account_info(),
-            creator_share,
-            signer_seeds,
-        )?;
-    }
     if treasury_share > 0 {
         pay_from_vault(
             ctx.accounts,
@@ -96,6 +77,7 @@ pub fn settle_handler(
     pool.payouts_root = payouts_root;
     pool.payouts_total = payouts_total;
     pool.rake_amount = rake;
+    pool.creator_owed = creator_share;
     ctx.accounts.config.release(pool.max_amount)?;
 
     emit!(PoolSettled {

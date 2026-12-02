@@ -21,7 +21,7 @@ pub enum BracketOracleError {
     EmptyConfigUpdate,
     #[msg("The pool currency must have 6 decimals like USDC")]
     MintDecimals,
-    #[msg("Only the operator can create pools")]
+    #[msg("Only the operator can create, lock and close pools")]
     NotOperator,
     #[msg("The mint is not the config's USDC mint")]
     WrongMint,
@@ -75,8 +75,8 @@ pub enum BracketOracleError {
     EmptyPayoutsRoot,
     #[msg("Payouts and rake must add up to the entries exactly")]
     PayoutsMismatch,
-    #[msg("The pool has a creator share but no creator account was given")]
-    MissingCreatorAccount,
+    #[msg("The pool owes its creator nothing")]
+    NothingOwedToCreator,
     #[msg("Claims are paid only from a settled pool")]
     PoolNotSettled,
     #[msg("A payout proof has at most 20 hashes")]
@@ -93,8 +93,24 @@ pub enum BracketOracleError {
     InsufficientFees,
     #[msg("A pool closes only after every payout was claimed or every entry refunded")]
     PoolNotFinished,
-    #[msg("Rent comes back only from accounts of a closed pool")]
+    #[msg("Rent comes back from an entry once its pool is settled or closed, and from a claim record once it is closed")]
     PoolNotClosed,
     #[msg("Name exactly one account to close: an entry or a claim record")]
     ReclaimOneAccount,
+    #[msg("A role key cannot be a league creator")]
+    CreatorIsRole,
+    #[msg("The creator share is above the config's largest creator share")]
+    CreatorShareAboveMax,
+    #[msg("Lock time is more than 60 days away")]
+    LockTooFar,
+    #[msg("The scheduled final is more than 45 days after the lock")]
+    RoundTooLong,
+    #[msg("The pool's entries differ from the ones the entries root was built from")]
+    EntriesMismatch,
+    #[msg(
+        "Before lock time a pool short of players can be neither locked nor voided by the operator"
+    )]
+    TooEarlyToVoid,
+    #[msg("Creator shares cannot exceed 10,000 bps")]
+    InvalidCreatorShareLimit,
 }

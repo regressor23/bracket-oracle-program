@@ -310,6 +310,7 @@ describe('config', () => {
         'max_pool_amount',
         'max_open_amount',
         'max_rake_bps',
+        'max_creator_share_bps',
         'paused',
       ]);
     });

@@ -20,11 +20,16 @@ In place now (see [docs/program.md](docs/program.md)):
   hash with the one on chain;
 - the program enforces beta limits on entry fees, pool sizes and all open pools, and if a pool is
   not locked within 30 minutes of lock time or settled within 21 days of its final, anyone can
-  cancel it and every player can take their entry back.
+  cancel it and every player can take their entry back; a pool locks at most 60 days after it
+  opens and its final is at most 45 days after lock, so these deadlines are never far away;
+- three independent security reviews (two Claude models and Gemini) read the whole program in
+  December 2026; their reports, the outcome of every finding and the fixes are in
+  [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md).
 
 Before mainnet launch:
 
-- two independent security reviews run, and their findings and fixes are published here;
-- a bug bounty opens.
+- a bug bounty opens;
+- the open candidates from the reviews are decided: a timed freeze on payouts, a two-step admin
+  handover and anyone-can-close.
 
 An external audit is not planned before the public launch; we will revisit it after launch.

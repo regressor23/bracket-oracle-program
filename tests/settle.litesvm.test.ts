@@ -7,6 +7,8 @@ import {
   ANCHOR,
   claim,
   claimAddress,
+  claimCreator,
+  closePool,
   CONFIG,
   createPool,
   enter,
@@ -20,6 +22,7 @@ import {
   publicPool,
   setUpPlatform,
   settle,
+  setTokenOwner,
   usdcAta,
   vaultAddress,
   voidPool,
@@ -38,6 +41,7 @@ interface PoolAccount {
   paidOut: BN;
   rakeAmount: BN;
   settleDeadline: BN;
+  creatorOwed: BN;
 }
 
 const START = 1_765_000_000n;
@@ -87,8 +91,9 @@ describe('settle and claim', () => {
   const openAmount = () => chain.fetch<{ openAmount: BN }>('config', CONFIG)!.openAmount.toString();
   const feeVault = () => chain.token(feeVaultAddress(platform.mint)).amount;
   const vault = () => chain.token(vaultAddress(pool)).amount;
-  const balance = async (player: Player) =>
-    chain.token(await usdcAta(chain, platform, player.signer.address)).amount;
+  const balanceOf = async (wallet: Address) =>
+    chain.token(await usdcAta(chain, platform, wallet)).amount;
+  const balance = (player: Player) => balanceOf(player.signer.address);
 
   describe('settle', () => {
     it('takes 10% rake into the fee vault and keeps exactly the payouts in the pool', async () => {
@@ -114,9 +119,8 @@ describe('settle and claim', () => {
       expect((event?.data['treasuryShare'] as BN).toString()).toBe((5n * USDC).toString());
     });
 
-    it('gives a league creator 30% of the rake', async () => {
+    it('keeps a league creator’s 30% of the rake in the vault', async () => {
       const creator = await chain.signer();
-      const creatorToken = await usdcAta(chain, platform, creator.address);
       await lockedPool(7, {
         creator: creator.address,
         creatorShareBps: 3_000,
@@ -125,16 +129,16 @@ describe('settle and claim', () => {
         minPlayers: 2,
         maxAmount: 1_000n * USDC,
       });
-      // $70 in, $7 rake: $2.10 to the creator, $4.90 to the treasury, $63 to the winner.
+      // $70 in, $7 rake: $2.10 owed to the creator, $4.90 to the treasury, $63 to the winner.
       const root = payouts([[players[0]!, 63n * USDC]]);
-      expectCode(
-        await settle(chain, platform, pool, root.root, 63n * USDC),
-        'MissingCreatorAccount',
-      );
-      expectOk(await settle(chain, platform, pool, root.root, 63n * USDC, { creatorToken }));
-      expect(chain.token(creatorToken).amount).toBe(2_100_000n);
+      const sent = await settle(chain, platform, pool, root.root, 63n * USDC);
+      expectOk(sent);
+      expect(state().creatorOwed.toString()).toBe('2100000');
       expect(feeVault()).toBe(4_900_000n);
-      expect(vault()).toBe(63n * USDC);
+      expect(vault()).toBe(63n * USDC + 2_100_000n);
+      const [event] = events(sent);
+      expect((event?.data['creatorShare'] as BN).toString()).toBe('2100000');
+      expect((event?.data['treasuryShare'] as BN).toString()).toBe('4900000');
     });
 
     it('rounds the rake down, so payouts take the odd units', async () => {
@@ -340,5 +344,109 @@ describe('settle and claim', () => {
       'PoolNotSettled',
     );
     expect(vault()).toBe(10n * USDC);
+  });
+
+  describe('claim_creator', () => {
+    let creator: KeyPairSigner;
+
+    /** A settled $10 league of 7 with a 30% creator share and one $63 winner. */
+    async function settledLeague() {
+      creator = await chain.signer();
+      await lockedPool(7, {
+        creator: creator.address,
+        creatorShareBps: 3_000,
+        entryAmount: 10n * USDC,
+        maxEntriesPerWallet: 1,
+        minPlayers: 2,
+        maxAmount: 1_000n * USDC,
+      });
+      const root = payouts([[players[0]!, 63n * USDC]]);
+      expectOk(await settle(chain, platform, pool, root.root, 63n * USDC));
+      return root;
+    }
+
+    it('pays the creator its share once, sent by anyone', async () => {
+      await settledLeague();
+      const sent = await claimCreator(chain, platform, pool, creator.address, { sender: stranger });
+      expectOk(sent);
+      expect(await balanceOf(creator.address)).toBe(2_100_000n);
+      expect(state().creatorOwed.toString()).toBe('0');
+      expect(vault()).toBe(63n * USDC);
+      const [event] = events(sent);
+      expect(event?.name).toBe('creatorPaid');
+      expect((event?.data['amount'] as BN).toString()).toBe('2100000');
+      expectCode(
+        await claimCreator(chain, platform, pool, creator.address),
+        'NothingOwedToCreator',
+      );
+    });
+
+    it('pays only into the creator’s own associated token account', async () => {
+      await settledLeague();
+      const strangerAta = await usdcAta(chain, platform, stranger.address);
+      const toStranger = await claimCreator(chain, platform, pool, creator.address, {
+        creatorToken: strangerAta,
+      });
+      expect(toStranger.code).toBe(ANCHOR.constraintTokenOwner);
+      const creatorSide = await chain.createTokenAccount(creator.address, platform.mint, 0n);
+      const notTheAta = await claimCreator(chain, platform, pool, creator.address, {
+        creatorToken: creatorSide,
+      });
+      expect(notTheAta.code).toBe(ANCHOR.constraintAssociated);
+      expect(state().creatorOwed.toString()).toBe('2100000');
+    });
+
+    it('waits for settlement, and a public pool has no creator to pay', async () => {
+      creator = await chain.signer();
+      await lockedPool(3, { creator: creator.address, creatorShareBps: 3_000 });
+      expectCode(await claimCreator(chain, platform, pool, creator.address), 'PoolNotSettled');
+
+      await lockedPool(10);
+      const root = payouts([[players[0]!, 45n * USDC]]);
+      expectOk(await settle(chain, platform, pool, root.root, 45n * USDC));
+      expect(state().creatorOwed.toString()).toBe('0');
+      // The pool's creator is the default key, so no wallet's account can stand in for it.
+      const noCreator = await claimCreator(chain, platform, pool, creator.address);
+      expect(noCreator.code).toBe(ANCHOR.constraintTokenOwner);
+    });
+
+    it('keeps the pool open until the creator is paid', async () => {
+      const root = await settledLeague();
+      const proof = payoutProof(root, players[0]!.signer.address).proof;
+      expectOk(await claim(chain, platform, pool, players[0]!.signer.address, 63n * USDC, proof));
+      expectCode(await closePool(chain, platform, pool), 'PoolNotFinished');
+      expectOk(await claimCreator(chain, platform, pool, creator.address));
+      expectOk(await closePool(chain, platform, pool));
+    });
+
+    // Review finding 1 (December 2026): a creator who hands its USDC account to another key can no
+    // longer stop the settlement; it delays only its own payment.
+    it('cannot be used by the creator to stop a settlement', async () => {
+      creator = await chain.signer();
+      const creatorAta = await usdcAta(chain, platform, creator.address);
+      await lockedPool(7, {
+        creator: creator.address,
+        creatorShareBps: 3_000,
+        entryAmount: 10n * USDC,
+        maxEntriesPerWallet: 1,
+        minPlayers: 2,
+        maxAmount: 1_000n * USDC,
+      });
+      const parking = await chain.signer();
+      expectOk(await setTokenOwner(chain, creatorAta, creator, parking.address));
+
+      const root = payouts([[players[0]!, 63n * USDC]]);
+      expectOk(await settle(chain, platform, pool, root.root, 63n * USDC));
+      const proof = payoutProof(root, players[0]!.signer.address).proof;
+      expectOk(await claim(chain, platform, pool, players[0]!.signer.address, 63n * USDC, proof));
+      expect(await balance(players[0]!)).toBe(63n * USDC);
+
+      const blocked = await claimCreator(chain, platform, pool, creator.address);
+      expect(blocked.code).toBe(ANCHOR.constraintTokenOwner);
+      // Once the creator takes its account back, it is paid like anyone else.
+      expectOk(await setTokenOwner(chain, creatorAta, parking, creator.address));
+      expectOk(await claimCreator(chain, platform, pool, creator.address));
+      expect(chain.token(creatorAta).amount).toBe(2_100_000n);
+    });
   });
 });
