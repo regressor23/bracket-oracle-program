@@ -333,11 +333,15 @@ impl FuzzTest {
         let result = self
             .trident
             .process_transaction(&[ix], Some("initialize_config"));
-        assert!(
-            result.is_success(),
-            "setup: config refused:\n{}",
-            result.logs()
-        );
+        if !result.is_success() {
+            // Printed before the panic: Trident's progress bar hides panic messages in CI.
+            eprintln!(
+                "setup: config refused: {:?}\n{}",
+                result.get_result(),
+                result.logs()
+            );
+        }
+        assert!(result.is_success(), "setup: config refused");
     }
 
     // ------------------------------------------------------------------ flows
