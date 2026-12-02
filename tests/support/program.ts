@@ -1,0 +1,232 @@
+import { BN } from '@anchor-lang/core';
+import { address, generateKeyPairSigner, type Address, type KeyPairSigner } from '@solana/kit';
+import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
+import { PublicKey } from '@solana/web3.js';
+import { expect } from 'vitest';
+import { errorCode, key, methods, PROGRAM_ID, USDC, type Chain, type Sent } from './chain.js';
+
+// Builders for program instructions and a ready config, shared by the LiteSVM test files.
+
+const programKey = new PublicKey(PROGRAM_ID);
+
+export const bn = (value: bigint | number) => new BN(value.toString());
+
+export function pda(...seeds: (Buffer | Uint8Array)[]): Address {
+  const [found] = PublicKey.findProgramAddressSync(
+    seeds.map((seed) => Buffer.from(seed)),
+    programKey,
+  );
+  return address(found.toBase58());
+}
+
+export const CONFIG = pda(Buffer.from('config'));
+export const poolAddress = (poolId: Uint8Array) => pda(Buffer.from('pool'), poolId);
+export const vaultAddress = (pool: Address) => pda(Buffer.from('vault'), key(pool).toBuffer());
+export const entryAddress = (pool: Address, wallet: Address, index: number) =>
+  pda(Buffer.from('entry'), key(pool).toBuffer(), key(wallet).toBuffer(), Uint8Array.of(index));
+
+export const launchLimits = {
+  maxEntryAmount: 25n * USDC,
+  maxPoolAmount: 5_000n * USDC,
+  maxOpenAmount: 20_000n * USDC,
+  maxRakeBps: 1_000,
+};
+
+export function expectOk(sent: Sent) {
+  expect(sent.ok, sent.logs.join('\n')).toBe(true);
+}
+
+export function expectCode(sent: Sent, name: string) {
+  expect(sent.ok, sent.logs.join('\n')).toBe(false);
+  expect(sent.code).toBe(errorCode(name));
+}
+
+/** Anchor's own error codes for account checks. */
+export const ANCHOR = {
+  constraintSeeds: 2006,
+  constraintTokenMint: 2014,
+  constraintTokenOwner: 2015,
+  accountNotInitialized: 3012,
+} as const;
+
+export interface Platform {
+  mint: Address;
+  admin: KeyPairSigner;
+  settler: KeyPairSigner;
+  operator: KeyPairSigner;
+  feePayer: KeyPairSigner;
+}
+
+/** A config with launch limits; the treasury is the admin's vault. */
+export async function setUpPlatform(chain: Chain): Promise<Platform> {
+  const platform: Platform = {
+    mint: await chain.createMint(6),
+    admin: await chain.signer(),
+    settler: await chain.signer(),
+    operator: await chain.signer(),
+    feePayer: await chain.signer(),
+  };
+  const ix = await methods('initializeConfig')(
+    {
+      admin: key(platform.admin),
+      settler: key(platform.settler),
+      operator: key(platform.operator),
+      treasury: key(platform.admin),
+    },
+    {
+      maxEntryAmount: bn(launchLimits.maxEntryAmount),
+      maxPoolAmount: bn(launchLimits.maxPoolAmount),
+      maxOpenAmount: bn(launchLimits.maxOpenAmount),
+      maxRakeBps: launchLimits.maxRakeBps,
+    },
+  )
+    .accountsStrict({
+      config: key(CONFIG),
+      usdcMint: key(platform.mint),
+      deployer: key(chain.deployer),
+      program: programKey,
+      programData: key(await chain.programDataAddress()),
+      systemProgram: PublicKey.default,
+    })
+    .instruction();
+  expectOk(await chain.send([ix], [chain.deployer]));
+  return platform;
+}
+
+export async function pause(chain: Chain, platform: Platform) {
+  const ix = await methods('pause')()
+    .accountsStrict({ config: key(CONFIG), settler: key(platform.settler) })
+    .instruction();
+  expectOk(await chain.send([ix], [platform.settler]));
+}
+
+export interface PoolParams {
+  poolId: Uint8Array;
+  contestId: Uint8Array;
+  creator: Address | null;
+  entryAmount: bigint;
+  maxAmount: bigint;
+  rakeBps: number;
+  creatorShareBps: number;
+  maxEntriesPerWallet: number;
+  minPlayers: number;
+  lockAt: bigint;
+  finalAt: bigint;
+}
+
+let nextId = 1;
+
+/** A public $5 pool: lock in an hour, final in three days, 10 players minimum. */
+export function publicPool(chain: Chain, changes: Partial<PoolParams> = {}): PoolParams {
+  const id = new Uint8Array(16);
+  new DataView(id.buffer).setUint32(0, nextId++);
+  return {
+    poolId: id,
+    contestId: new Uint8Array(16).fill(7),
+    creator: null,
+    entryAmount: 5n * USDC,
+    maxAmount: 5_000n * USDC,
+    rakeBps: 1_000,
+    creatorShareBps: 0,
+    maxEntriesPerWallet: 3,
+    minPlayers: 10,
+    lockAt: chain.now() + 3_600n,
+    finalAt: chain.now() + 3n * 86_400n,
+    ...changes,
+  };
+}
+
+export async function createPoolIx(
+  platform: Platform,
+  params: PoolParams,
+  accounts: { operator?: KeyPairSigner; mint?: Address } = {},
+) {
+  const pool = poolAddress(params.poolId);
+  return methods('createPool')({
+    poolId: Array.from(params.poolId),
+    contestId: Array.from(params.contestId),
+    creator: params.creator ? key(params.creator) : PublicKey.default,
+    entryAmount: bn(params.entryAmount),
+    maxAmount: bn(params.maxAmount),
+    rakeBps: params.rakeBps,
+    creatorShareBps: params.creatorShareBps,
+    maxEntriesPerWallet: params.maxEntriesPerWallet,
+    minPlayers: params.minPlayers,
+    lockAt: bn(params.lockAt),
+    finalAt: bn(params.finalAt),
+  })
+    .accountsStrict({
+      config: key(CONFIG),
+      pool: key(pool),
+      vault: key(vaultAddress(pool)),
+      usdcMint: key(accounts.mint ?? platform.mint),
+      operator: key(accounts.operator ?? platform.operator),
+      feePayer: key(platform.feePayer),
+      tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
+      systemProgram: PublicKey.default,
+    })
+    .instruction();
+}
+
+export async function createPool(
+  chain: Chain,
+  platform: Platform,
+  params: PoolParams,
+  accounts: { operator?: KeyPairSigner; mint?: Address } = {},
+) {
+  const ix = await createPoolIx(platform, params, accounts);
+  return chain.send([ix], [platform.feePayer, accounts.operator ?? platform.operator]);
+}
+
+export interface Player {
+  signer: KeyPairSigner;
+  usdc: Address;
+}
+
+/** A wallet with no SOL of its own and `usdc` dollars in a USDC account. */
+export async function newPlayer(chain: Chain, platform: Platform, usdc = 100n): Promise<Player> {
+  const signer = await generateKeyPairSigner();
+  return {
+    signer,
+    usdc: await chain.createTokenAccount(signer.address, platform.mint, usdc * USDC),
+  };
+}
+
+export async function enter(
+  chain: Chain,
+  platform: Platform,
+  pool: Address,
+  player: Player,
+  index: number,
+  overrides: {
+    previous?: Address | null;
+    vault?: Address;
+    playerToken?: Address;
+    mint?: Address;
+  } = {},
+) {
+  const previous =
+    overrides.previous !== undefined
+      ? overrides.previous
+      : index > 0
+        ? entryAddress(pool, player.signer.address, index - 1)
+        : null;
+  // Anchor takes `null` for an optional account that is left out.
+  const accounts: Record<string, PublicKey | null> = {
+    config: key(CONFIG),
+    pool: key(pool),
+    vault: key(overrides.vault ?? vaultAddress(pool)),
+    entry: key(entryAddress(pool, player.signer.address, index)),
+    previousEntry: previous ? key(previous) : null,
+    playerToken: key(overrides.playerToken ?? player.usdc),
+    usdcMint: key(overrides.mint ?? platform.mint),
+    player: key(player.signer),
+    feePayer: key(platform.feePayer),
+    tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
+    systemProgram: PublicKey.default,
+  };
+  const ix = await methods('enter')(index)
+    .accountsStrict(accounts as never)
+    .instruction();
+  return chain.send([ix], [platform.feePayer, player.signer]);
+}
