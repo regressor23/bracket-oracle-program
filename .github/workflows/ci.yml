@@ -97,3 +97,37 @@ jobs:
             target/deploy/*.so
             target/idl/*.json
           if-no-files-found: error
+
+  fuzz:
+    name: Fuzz (Trident)
+    needs: anchor
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TRIDENT_VERSION: 0.12.0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: trident-tests
+      - name: Cache Trident CLI
+        id: trident-cli
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/trident
+          key: trident-cli-${{ env.TRIDENT_VERSION }}
+      - name: Install Trident CLI
+        if: steps.trident-cli.outputs.cache-hit != 'true'
+        run: cargo install trident-cli --version "$TRIDENT_VERSION" --locked
+      # The program and IDL from the Anchor build job, so the fuzzer runs the same binary.
+      - uses: actions/download-artifact@v4
+        with:
+          name: bracket-oracle-program
+          path: target
+      - name: Fuzz every instruction against the invariants of the stage 3 spec
+        working-directory: trident-tests
+        env:
+          FUZZ_ITERATIONS: '2000'
+          FUZZ_FLOWS: '300'
+        run: trident fuzz run --with-exit-code fuzz_pools

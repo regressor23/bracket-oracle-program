@@ -3,5 +3,7 @@ target
 dist
 coverage
 
-# Written by generate-test-vectors.py; kept byte for byte as Python prints it.
+# Written by generate-test-vectors.py and generate-payout-vectors.py; kept byte for byte as
+# Python prints them.
 packages/engine/roots/test-vectors.json
+packages/engine/roots/payout-vectors.json

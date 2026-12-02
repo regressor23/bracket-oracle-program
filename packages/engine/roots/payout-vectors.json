@@ -40,13 +40,17 @@
           "wallet": "FJLnTmY6yy8EXA7px5hjgiNExjeeata6YLu1LsXDuVkb",
           "bytes": "627261636b65742d6f7261636c653a7061796f75743a763191e09cbb4802f9e5854b49b51f74e86ecdfe12deffe7b181a43295a571a7cce3d474dc407b70ac66c4114f1cfe34729f1d06428bc9b8e1ed41462ac1ff89cb7080c3c90100000000",
           "hash": "a30fc486e903001ce9893e0a6ea82762eff2f915830ba53c96f7e98834593cf5",
-          "proof": ["92175c035d4a13cd4a1d24a8e210249021a1310e6859fee2675864b65f7ba15f"]
+          "proof": [
+            "92175c035d4a13cd4a1d24a8e210249021a1310e6859fee2675864b65f7ba15f"
+          ]
         },
         {
           "wallet": "GqDqQTP5GZ12zpxMF1WYxURVpa1z8LjQp6iKSwCYXFPD",
           "bytes": "627261636b65742d6f7261636c653a7061796f75743a763191e09cbb4802f9e5854b49b51f74e86ecdfe12deffe7b181a43295a571a7cce3eb39b1df3ac778cfade25886624eeb4bf0cbf76463ef8d1646acb7f723e860800087930300000000",
           "hash": "92175c035d4a13cd4a1d24a8e210249021a1310e6859fee2675864b65f7ba15f",
-          "proof": ["a30fc486e903001ce9893e0a6ea82762eff2f915830ba53c96f7e98834593cf5"]
+          "proof": [
+            "a30fc486e903001ce9893e0a6ea82762eff2f915830ba53c96f7e98834593cf5"
+          ]
         }
       ],
       "root": "83ef9375a30b0cfc8c15d223b531303b7e34e24a0b6b6df90638b809547473e6",
@@ -126,7 +130,9 @@
           "wallet": "HN4VdQK1si4sLgMCpZTioJEbHQCzkP75pHD93GeeAiUX",
           "bytes": "627261636b65742d6f7261636c653a7061796f75743a7631956120e48a9fc85297c944ffa70eee3b834a68c59fe985f64169bc7dd4dd6235f3202354f897f1e3a236a94794252fccb374e2bed2405669544be82b6edd9a989028130200000000",
           "hash": "add12971fabe2aa4c0139571180bd42dd43cf2de25e41d4749b34e206faa62c2",
-          "proof": ["56cd7e1ba8726822e4f152e0212dfb97b38671f0c08ea8f3ad599683b4a7c48e"]
+          "proof": [
+            "56cd7e1ba8726822e4f152e0212dfb97b38671f0c08ea8f3ad599683b4a7c48e"
+          ]
         }
       ],
       "root": "0c090c977156c16f6fc86ae862f69960058cb96c3c4976f7a702e2d8b656cc6f",
@@ -151,13 +157,17 @@
           "wallet": "FJLnTmY6yy8EXA7px5hjgiNExjeeata6YLu1LsXDuVkb",
           "bytes": "627261636b65742d6f7261636c653a7061796f75743a7631635e30b842c6c9328c03a9475a862519cf7ca1cab17628481469c125c92fb5c4d474dc407b70ac66c4114f1cfe34729f1d06428bc9b8e1ed41462ac1ff89cb700100000000000000",
           "hash": "d88e924ee14886a3d2be4118ecc7810672ab04ac37ef49ef9ab4e4a9e66d0ef5",
-          "proof": ["faaf943307471c371b9ea2f6e2f1ab0dd9160c72021a111bb3c55b2a200d7b3b"]
+          "proof": [
+            "faaf943307471c371b9ea2f6e2f1ab0dd9160c72021a111bb3c55b2a200d7b3b"
+          ]
         },
         {
           "wallet": "GqDqQTP5GZ12zpxMF1WYxURVpa1z8LjQp6iKSwCYXFPD",
           "bytes": "627261636b65742d6f7261636c653a7061796f75743a7631635e30b842c6c9328c03a9475a862519cf7ca1cab17628481469c125c92fb5c4eb39b1df3ac778cfade25886624eeb4bf0cbf76463ef8d1646acb7f723e86080feffffffffffffff",
           "hash": "faaf943307471c371b9ea2f6e2f1ab0dd9160c72021a111bb3c55b2a200d7b3b",
-          "proof": ["d88e924ee14886a3d2be4118ecc7810672ab04ac37ef49ef9ab4e4a9e66d0ef5"]
+          "proof": [
+            "d88e924ee14886a3d2be4118ecc7810672ab04ac37ef49ef9ab4e4a9e66d0ef5"
+          ]
         }
       ],
       "root": "5a21944b3a28b24530d4320bcd2b7a0b37b4a4134d7a2b58c675e62c35d31401",

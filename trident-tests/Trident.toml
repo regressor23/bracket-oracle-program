@@ -1,0 +1,10 @@
+[fuzz.metrics]
+enabled = true
+
+# The program runs from the SBF build, deployed through the upgradeable loader with a fixed
+# upgrade authority, so initialize_config accepts it as the deployer (see DEPLOYER in
+# fuzz_pools/test_fuzz.rs).
+[[fuzz.programs]]
+address = "8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv"
+program = "../target/deploy/bracket_oracle.so"
+upgrade_authority = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
