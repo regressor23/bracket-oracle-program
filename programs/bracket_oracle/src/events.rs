@@ -97,3 +97,24 @@ pub struct Refunded {
     pub amount: u64,
     pub refunded: u64,
 }
+
+/// The settler recorded the payouts root; the rake left the vault.
+#[event]
+pub struct PoolSettled {
+    pub pool: Pubkey,
+    pub payouts_root: [u8; 32],
+    pub payouts_total: u64,
+    pub rake: u64,
+    pub creator_share: u64,
+    pub treasury_share: u64,
+    pub unix_timestamp: i64,
+}
+
+/// A wallet took its payout.
+#[event]
+pub struct Claimed {
+    pub pool: Pubkey,
+    pub wallet: Pubkey,
+    pub amount: u64,
+    pub paid_out: u64,
+}

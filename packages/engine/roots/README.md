@@ -3,8 +3,8 @@
 At lock, Bracket Oracle fixes the entries of a contest in one merkle root: one leaf per entry with
 the prediction that counts. Stage 3 writes the root on-chain, so nobody, the platform included, can
 change a bracket after lock. Anyone can rebuild the root from the published leaves, and every
-player can prove that their entry is in it. The payouts root at settle (stage 4) uses the same
-tree.
+player can prove that their entry is in it. The payouts root at settle uses the same
+tree (see «Payout leaves» below).
 
 ## Tree
 
@@ -68,3 +68,33 @@ node packages/verify/dist/cli.js roots leaves.json
   and `"entry"` to print that entry's proof.
 - `{ "leaf": {...}, "proof": [...], "root": "..." }` checks a proof. The leaf hash is computed from
   the leaf, never taken as given.
+
+## Payout leaves
+
+After a round, the payouts root lists what each winning wallet of one pool may claim. The settler
+multisig records it in the pool, and `claim` pays a wallet once, against a proof. The program
+rebuilds the leaf itself, so a leaf is fixed bytes rather than JSON:
+
+```text
+"bracket-oracle:payout:v1" (24 bytes, UTF-8) ‖ pool (32 bytes) ‖ wallet (32 bytes) ‖ amount (u64, little-endian)
+```
+
+`pool` and `wallet` are the raw 32-byte addresses; `amount` is USDC base units (6 decimals). In
+JSON a leaf is `{ "pool", "wallet", "amount" }` with base58 addresses and the amount as a decimal
+string. Leaves are sorted by wallet bytes, ascending; a wallet appears once, every amount is
+positive, and the total fits in u64. The tree is the one above.
+
+`payout-vectors.json` lists four cases (one, two and five winners, and the largest total) with
+every leaf's bytes, hash and proof, the root and the total. `generate-payout-vectors.py` builds it
+with Python's standard library alone; the engine's tests and the program's Rust tests both check
+that they reproduce it.
+
+```bash
+python3 packages/engine/roots/generate-payout-vectors.py > packages/engine/roots/payout-vectors.json
+node packages/verify/dist/cli.js payouts payouts.json
+```
+
+- `{ "leaves": [...] }` prints the payouts root, the number of wallets and the total. Add
+  `"root"` and `"total"` to compare them with the values in the pool, and `"wallet"` to print that
+  wallet's proof.
+- `{ "leaf": {...}, "proof": [...], "root": "..." }` checks a proof.

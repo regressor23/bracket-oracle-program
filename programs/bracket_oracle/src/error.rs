@@ -67,4 +67,22 @@ pub enum BracketOracleError {
     PoolNotVoidable,
     #[msg("Refunds are paid only from a voided pool")]
     PoolNotVoided,
+    #[msg("Only a locked pool can be settled")]
+    PoolNotLocked,
+    #[msg("Settlement came later than 21 days after the scheduled final")]
+    SettleDeadlinePassed,
+    #[msg("The payouts root cannot be empty")]
+    EmptyPayoutsRoot,
+    #[msg("Payouts and rake must add up to the entries exactly")]
+    PayoutsMismatch,
+    #[msg("The pool has a creator share but no creator account was given")]
+    MissingCreatorAccount,
+    #[msg("Claims are paid only from a settled pool")]
+    PoolNotSettled,
+    #[msg("A payout proof has at most 20 hashes")]
+    ProofTooLong,
+    #[msg("The proof does not lead to the payouts root")]
+    InvalidProof,
+    #[msg("The claim would pay out more than the payouts total")]
+    ClaimExceedsPayouts,
 }

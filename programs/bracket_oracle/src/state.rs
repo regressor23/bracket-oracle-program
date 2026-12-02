@@ -32,8 +32,10 @@ pub struct Config {
     /// While true no new pools or entries; claims, refunds, settle and void still work.
     pub paused: bool,
     pub bump: u8,
+    /// Bump of the rake vault (`fees` + mint), created with the config.
+    pub fee_vault_bump: u8,
     /// Room for fields added by a reviewed upgrade, so the account never needs resizing.
-    pub reserved: [u8; 64],
+    pub reserved: [u8; 63],
 }
 
 impl Config {
@@ -284,6 +286,41 @@ impl Entry {
     pub const SPACE: usize = 8 + Entry::INIT_SPACE;
 }
 
+/// A wallet's paid claim in one pool. A second claim fails because this account already exists.
+#[account]
+#[derive(InitSpace)]
+pub struct ClaimStatus {
+    pub pool: Pubkey,
+    pub wallet: Pubkey,
+    pub amount: u64,
+    /// Paid the rent for this account.
+    pub rent_payer: Pubkey,
+    pub bump: u8,
+}
+
+impl ClaimStatus {
+    pub const SPACE: usize = 8 + ClaimStatus::INIT_SPACE;
+}
+
+/// The rake of a pool and the creator's part of it, both rounded down:
+/// rake = ⌊entries × rake_bps / 10,000⌋, creator share = ⌊rake × creator_share_bps / 10,000⌋.
+/// The payouts are exactly the entries minus the rake.
+pub fn split_rake(total_entered: u64, rake_bps: u16, creator_share_bps: u16) -> Result<(u64, u64)> {
+    let denominator = BPS_DENOMINATOR as u128;
+    let rake = (total_entered as u128)
+        .checked_mul(rake_bps as u128)
+        .ok_or(BracketOracleError::MathOverflow)?
+        / denominator;
+    let creator_share = rake
+        .checked_mul(creator_share_bps as u128)
+        .ok_or(BracketOracleError::MathOverflow)?
+        / denominator;
+    Ok((
+        u64::try_from(rake).map_err(|_| BracketOracleError::MathOverflow)?,
+        u64::try_from(creator_share).map_err(|_| BracketOracleError::MathOverflow)?,
+    ))
+}
+
 /// What the operator chooses when it creates a pool.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CreatePoolParams {
@@ -400,7 +437,8 @@ mod tests {
             max_rake_bps: u16::MAX,
             paused: true,
             bump: 255,
-            reserved: [0; 64],
+            fee_vault_bump: 254,
+            reserved: [0; 63],
         };
         let mut data = Vec::new();
         config.try_serialize(&mut data).unwrap();
@@ -768,5 +806,30 @@ mod tests {
                 assert_eq!(void_reason(status, by_settler, i64::MAX, 0, 0), None);
             }
         }
+    }
+
+    #[test]
+    fn rake_is_ten_percent_rounded_down() {
+        assert_eq!(split_rake(450 * USDC, 1_000, 0).unwrap(), (45 * USDC, 0));
+        // 3 × $1.000003: 300,000.9 base units of rake, rounded down.
+        assert_eq!(split_rake(3_000_009, 1_000, 0).unwrap(), (300_000, 0));
+        assert_eq!(split_rake(0, 1_000, 0).unwrap(), (0, 0));
+        assert_eq!(
+            split_rake(u64::MAX, 10_000, 10_000).unwrap(),
+            (u64::MAX, u64::MAX)
+        );
+    }
+
+    #[test]
+    fn a_league_creator_gets_thirty_percent_of_the_rake() {
+        // A $10 league of 7: $70 in, $7 rake, $2.10 to the creator.
+        assert_eq!(
+            split_rake(70 * USDC, 1_000, 3_000).unwrap(),
+            (7 * USDC, 2_100_000)
+        );
+        // Rounding down never gives the creator more than the rake.
+        let (rake, share) = split_rake(1_234_567, 1_000, 3_333).unwrap();
+        assert!(share <= rake);
+        assert_eq!((rake, share), (123_456, 41_147));
     }
 }

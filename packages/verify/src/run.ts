@@ -8,6 +8,10 @@ import {
   entryLeafHash,
   entryLeafSchema,
   entryProof,
+  payoutLeafHash,
+  payoutLeafSchema,
+  payoutProof,
+  payoutsRoot,
   formatPoints,
   getFormatTemplate,
   gslGroupOutcome,
@@ -66,9 +70,10 @@ Commands:
                        signed in): your bracket against the document your wallet signed, your
                        proof against the root, and the root against its memo on Solana;
                        add "rpc" to read another RPC than Solana devnet
-
-Coming with stage 4: the payouts root
-and compare them with the values recorded on-chain.`;
+  payouts <file.json>  Recompute a pool's payouts root from { "leaves": [{ "pool", "wallet",
+                       "amount" }] }, compare it with "root" and "total" and print the proof of
+                       "wallet" when given; or check a proof given as
+                       { "leaf": {...}, "proof": [...], "root": "..." }`;
 
 export interface CliResult {
   code: number;
@@ -295,6 +300,48 @@ function describeRoots(input: Record<string, unknown>): { lines: string[]; issue
   if (typeof input.entry === 'string') {
     const proof = entryProof(root, input.entry);
     lines.push(`proof of ${input.entry}:`, ...proof.proof.map((h) => `  ${h}`));
+  }
+  return { lines, issues };
+}
+
+function describePayouts(input: Record<string, unknown>): { lines: string[]; issues: string[] } {
+  if ('leaf' in input) {
+    const leaf = payoutLeafSchema.safeParse(input.leaf);
+    if (!leaf.success) {
+      return {
+        lines: [],
+        issues: leaf.error.issues.map((i) => `leaf.${i.path.join('.')}: ${i.message}`),
+      };
+    }
+    const proof = Array.isArray(input.proof) ? (input.proof as string[]) : [];
+    // The leaf hash comes from the leaf itself, never from the file.
+    const valid = verifyProof(payoutLeafHash(leaf.data), proof, String(input.root));
+    const who = `${leaf.data.wallet} may claim ${leaf.data.amount}`;
+    return valid
+      ? { lines: [`proof valid: ${who} under root ${String(input.root)}`], issues: [] }
+      : {
+          lines: [],
+          issues: [`proof invalid: ${who} does not lead to root ${String(input.root)}`],
+        };
+  }
+  if (!Array.isArray(input.leaves)) throw new Error('expected "leaves", or "leaf" with "proof"');
+  const root = payoutsRoot(input.leaves);
+  const lines = [
+    `payouts root ${root.root}`,
+    `${root.leaves.length} wallets, ${root.total} in total`,
+  ];
+  const issues: string[] = [];
+  if (typeof input.root === 'string') {
+    if (input.root === root.root) lines.push('matches the published root');
+    else issues.push(`does not match the published root ${input.root}`);
+  }
+  if (typeof input.total === 'string') {
+    if (input.total === root.total) lines.push('matches the published total');
+    else issues.push(`does not match the published total ${input.total}`);
+  }
+  if (typeof input.wallet === 'string') {
+    const proof = payoutProof(root, input.wallet);
+    lines.push(`proof of ${input.wallet}:`, ...proof.proof.map((h) => `  ${h}`));
   }
   return { lines, issues };
 }
@@ -541,6 +588,22 @@ export async function run(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return { code: 1, stdout: '', stderr: `Cannot compute roots from ${file}: ${message}` };
+      }
+    }
+    case 'payouts': {
+      if (!file) return { code: 2, stdout: '', stderr: USAGE };
+      try {
+        const { lines, issues } = describePayouts(
+          (await readJson(file, read)) as Record<string, unknown>,
+        );
+        return {
+          code: issues.length > 0 ? 1 : 0,
+          stdout: lines.join('\n'),
+          stderr: issues.join('\n'),
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return { code: 1, stdout: '', stderr: `Cannot compute payouts from ${file}: ${message}` };
       }
     }
     case 'onchain': {

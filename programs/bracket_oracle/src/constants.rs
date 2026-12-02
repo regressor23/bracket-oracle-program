@@ -12,6 +12,12 @@ pub const VAULT_SEED: &[u8] = b"vault";
 /// Seed of an entry: `entry` + pool + wallet + the entry's number (0, 1 or 2).
 pub const ENTRY_SEED: &[u8] = b"entry";
 
+/// Seed of the rake vault: `fees` + the USDC mint. The config PDA owns it.
+pub const FEES_SEED: &[u8] = b"fees";
+
+/// Seed of a claim record: `claim` + pool + wallet. Its existence means the wallet was paid.
+pub const CLAIM_SEED: &[u8] = b"claim";
+
 /// USDC has 6 decimals on every cluster; the config refuses any other mint layout.
 pub const USDC_DECIMALS: u8 = 6;
 
