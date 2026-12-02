@@ -23,7 +23,7 @@ us lives here.
 4. Anyone can download the published JSON, run `bracket-oracle-verify`, and compare both roots
    with the values on-chain.
 
-Status: stage 3 in progress since 2 December 2026. All thirteen instructions are in place; fuzzing,
+Status: stage 3 in progress since 2 December 2026. All thirteen instructions are in place and fuzzed;
 the devnet run, a verifiable build and two independent reviews follow. Devnet still runs the
 stage 0 skeleton until the stage 3 program is complete.
 
@@ -198,7 +198,22 @@ pnpm install && pnpm test && pnpm build   # engine and verify CLI (Node.js 22)
 cargo test                                # program logic on the host
 anchor build                              # SBF build (Agave CLI + Anchor 1.2.1)
 anchor test --skip-build --validator legacy   # LiteSVM and local-validator tests in tests/
+cd trident-tests && trident fuzz run fuzz_pools   # Trident 0.12, on a cargo build-sbf --arch v0 build
 ```
+
+### Fuzzing
+
+`trident-tests/fuzz_pools` drives every instruction in random order with random — often invalid —
+inputs and signers, on the SBF build, and checks after each step that the program accepted exactly
+what the rules allow and that the eight invariants of the stage 3 spec hold: the vault holds what
+entered minus what left, statuses only move forward, payouts plus rake equal the entries, voided
+pools take no rake and refund each entry once, one claim per wallet for exactly its leaf, the open
+limit is reserved and respected, and no token appears or vanishes. Payout roots and the rake are
+recomputed there on their own, without the program's code. CI runs 2,000 iterations of 300 steps
+on every change; locally, `FUZZ_ITERATIONS` and `FUZZ_FLOWS` set the size. Trident's runtime loads
+SBPF v0 programs only, while `anchor build` targets SBPF v3, so the fuzzer runs the same source
+built with `cargo build-sbf --arch v0`. After changing an
+instruction, regenerate the types with `trident fuzz refresh fuzz_pools`.
 
 ```bash
 node packages/verify/dist/cli.js hash my-bracket.json

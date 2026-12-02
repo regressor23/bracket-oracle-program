@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "fuzz_tests"
+version = "0.1.0"
+description = "Trident fuzz tests of the Bracket Oracle program (stage 3, task 6)"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+borsh = "1.5.3"
+# The fuzz test computes payout roots on its own, without the program's code.
+sha2 = "0.10"
+
+[dependencies.trident-fuzz]
+version = "0.12.0"
+features = ["token"]
+
+[[bin]]
+name = "fuzz_pools"
+path = "fuzz_pools/test_fuzz.rs"
