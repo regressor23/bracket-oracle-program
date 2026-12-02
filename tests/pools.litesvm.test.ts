@@ -58,6 +58,7 @@ interface ConfigAccount {
   openAmount: BN;
 }
 
+const DAY = 86_400n;
 const START = 1_765_000_000n;
 
 describe('pools', () => {
@@ -132,6 +133,14 @@ describe('pools', () => {
       expect(pool.creatorShareBps).toBe(3_000);
     });
 
+    it('opens pools up to 60 days ahead with rounds of up to 45 days', async () => {
+      const params = publicPool(chain, {
+        lockAt: START + DAY * 60n,
+        finalAt: START + DAY * 105n,
+      });
+      expectOk(await createPool(chain, platform, params));
+    });
+
     it('refuses anyone but the operator', async () => {
       for (const operator of [platform.admin, platform.settler, platform.feePayer]) {
         expectCode(
@@ -170,6 +179,13 @@ describe('pools', () => {
         [{ minPlayers: 1_001 }, 'InvalidMinPlayers'],
         [{ lockAt: START }, 'LockInPast'],
         [{ lockAt: START + 100n, finalAt: START + 99n }, 'FinalBeforeLock'],
+        // Review findings 2 and 4 (December 2026).
+        [{ creator, creatorShareBps: 3_001 }, 'CreatorShareAboveMax'],
+        [{ creator: platform.operator.address, creatorShareBps: 3_000 }, 'CreatorIsRole'],
+        [{ creator: platform.settler.address }, 'CreatorIsRole'],
+        [{ creator: platform.admin.address }, 'CreatorIsRole'],
+        [{ lockAt: START + DAY * 60n + 1n, finalAt: START + DAY * 61n }, 'LockTooFar'],
+        [{ lockAt: START + DAY, finalAt: START + DAY * 46n + 1n }, 'RoundTooLong'],
       ];
       for (const [changes, error] of cases) {
         expectCode(await createPool(chain, platform, publicPool(chain, changes)), error);

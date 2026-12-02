@@ -49,9 +49,12 @@ pub fn create_pool_handler(ctx: Context<CreatePool>, params: CreatePoolParams) -
     let config = &mut ctx.accounts.config;
     require!(!config.paused, BracketOracleError::ProgramPaused);
     let now = Clock::get()?.unix_timestamp;
-    let (root_deadline, settle_deadline) = params.validate(&config.limits(), now)?;
+    let (root_deadline, settle_deadline) =
+        params.validate(&config.roles(), &config.limits(), now)?;
 
-    // Every open pool reserves its whole limit, so the total at risk never passes the config's.
+    // Every open or locked pool reserves its whole limit until it is settled or voided. The limit
+    // caps the money still in play; payouts and refunds waiting in settled or voided vaults come
+    // on top of it (review finding 6, December 2026).
     let open_amount = config
         .open_amount
         .checked_add(params.max_amount)
@@ -90,7 +93,8 @@ pub fn create_pool_handler(ctx: Context<CreatePool>, params: CreatePoolParams) -
         rake_amount: 0,
         bump: ctx.bumps.pool,
         vault_bump: ctx.bumps.vault,
-        reserved: [0; 32],
+        creator_owed: 0,
+        reserved: [0; 24],
     });
 
     emit!(PoolCreated {

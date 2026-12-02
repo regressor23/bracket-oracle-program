@@ -33,6 +33,7 @@ pub fn update_config_handler(ctx: Context<UpdateConfig>, update: ConfigUpdate) -
         max_pool_amount: limits.max_pool_amount,
         max_open_amount: limits.max_open_amount,
         max_rake_bps: limits.max_rake_bps,
+        max_creator_share_bps: limits.max_creator_share_bps,
         paused,
     });
     Ok(())

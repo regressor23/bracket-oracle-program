@@ -34,6 +34,14 @@ pub const ROOT_DEADLINE_SECS: i64 = 30 * 60;
 /// and 5 days for multisig signatures (rules decision of 2 December 2026).
 pub const SETTLE_DEADLINE_SECS: i64 = 21 * 24 * 60 * 60;
 
+/// A pool may open at most 60 days before its lock. Together with the next limit this keeps the
+/// "anyone may void" deadlines within months, whatever times the operator key sends
+/// (review finding 4, December 2026).
+pub const MAX_LOCK_LEAD_SECS: i64 = 60 * 24 * 60 * 60;
+
+/// The scheduled final may be at most 45 days after the lock: a whole tournament round fits.
+pub const MAX_ROUND_SECS: i64 = 45 * 24 * 60 * 60;
+
 /// A wallet may hold at most three entries in one public pool.
 pub const MAX_ENTRIES_PER_WALLET: u8 = 3;
 
@@ -48,5 +56,11 @@ mod tests {
     fn deadlines_match_the_rules() {
         assert_eq!(ROOT_DEADLINE_SECS, 1_800);
         assert_eq!(SETTLE_DEADLINE_SECS, 1_814_400);
+    }
+
+    #[test]
+    fn schedule_limits_are_sixty_and_forty_five_days() {
+        assert_eq!(MAX_LOCK_LEAD_SECS, 5_184_000);
+        assert_eq!(MAX_ROUND_SECS, 3_888_000);
     }
 }

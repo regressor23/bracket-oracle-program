@@ -1,7 +1,8 @@
 use anchor_lang::prelude::*;
 
 use crate::constants::{
-    BPS_DENOMINATOR, MAX_ENTRIES_PER_WALLET, ROOT_DEADLINE_SECS, SETTLE_DEADLINE_SECS,
+    BPS_DENOMINATOR, MAX_ENTRIES_PER_WALLET, MAX_LOCK_LEAD_SECS, MAX_ROUND_SECS,
+    ROOT_DEADLINE_SECS, SETTLE_DEADLINE_SECS,
 };
 use crate::error::BracketOracleError;
 
@@ -13,7 +14,8 @@ pub struct Config {
     pub admin: Pubkey,
     /// Squads multisig 2 of 3: `settle`, `void` and `pause`.
     pub settler: Pubkey,
-    /// Backend key: `create_pool`, `lock` and `close`. It never moves money.
+    /// Backend key: `create_pool`, `lock` and `close`. It never chooses where money goes: the
+    /// creator share is capped below and no role key may be a creator.
     pub operator: Pubkey,
     /// Receives the rake through `withdraw_fees`.
     pub treasury: Pubkey,
@@ -34,8 +36,11 @@ pub struct Config {
     pub bump: u8,
     /// Bump of the rake vault (`fees` + mint), created with the config.
     pub fee_vault_bump: u8,
+    /// Largest part of a pool's rake its league creator may get, in bps: 3,000 at launch, as
+    /// the rules give league creators 30% of the rake (review finding 2, December 2026).
+    pub max_creator_share_bps: u16,
     /// Room for fields added by a reviewed upgrade, so the account never needs resizing.
-    pub reserved: [u8; 63],
+    pub reserved: [u8; 61],
 }
 
 impl Config {
@@ -56,6 +61,7 @@ impl Config {
             max_pool_amount: self.max_pool_amount,
             max_open_amount: self.max_open_amount,
             max_rake_bps: self.max_rake_bps,
+            max_creator_share_bps: self.max_creator_share_bps,
         }
     }
 
@@ -80,6 +86,7 @@ impl Config {
         self.max_pool_amount = limits.max_pool_amount;
         self.max_open_amount = limits.max_open_amount;
         self.max_rake_bps = limits.max_rake_bps;
+        self.max_creator_share_bps = limits.max_creator_share_bps;
     }
 }
 
@@ -117,6 +124,7 @@ pub struct ConfigLimits {
     pub max_pool_amount: u64,
     pub max_open_amount: u64,
     pub max_rake_bps: u16,
+    pub max_creator_share_bps: u16,
 }
 
 impl ConfigLimits {
@@ -130,6 +138,10 @@ impl ConfigLimits {
         require!(
             self.max_rake_bps <= BPS_DENOMINATOR,
             BracketOracleError::InvalidRake
+        );
+        require!(
+            self.max_creator_share_bps <= BPS_DENOMINATOR,
+            BracketOracleError::InvalidCreatorShareLimit
         );
         Ok(())
     }
@@ -145,6 +157,7 @@ pub struct ConfigUpdate {
     pub max_pool_amount: Option<u64>,
     pub max_open_amount: Option<u64>,
     pub max_rake_bps: Option<u16>,
+    pub max_creator_share_bps: Option<u16>,
     pub paused: Option<bool>,
 }
 
@@ -172,6 +185,9 @@ impl ConfigUpdate {
             max_pool_amount: self.max_pool_amount.unwrap_or(limits.max_pool_amount),
             max_open_amount: self.max_open_amount.unwrap_or(limits.max_open_amount),
             max_rake_bps: self.max_rake_bps.unwrap_or(limits.max_rake_bps),
+            max_creator_share_bps: self
+                .max_creator_share_bps
+                .unwrap_or(limits.max_creator_share_bps),
         };
         roles.validate()?;
         limits.validate()?;
@@ -203,7 +219,8 @@ pub struct Pool {
     pub contest_id: [u8; 16],
     /// League creator who gets `creator_share_bps` of the rake; the default key for public pools.
     pub creator: Pubkey,
-    /// Paid the rent for the pool and its vault, and gets it back when the pool closes.
+    /// Paid the rent for the pool and its vault. The vault's rent comes back when the pool
+    /// closes; the pool account itself is never closed, so its rent stays.
     pub rent_payer: Pubkey,
     pub entry_amount: u64,
     /// Largest total of entries this pool may hold; counts toward the config's open limit.
@@ -234,17 +251,21 @@ pub struct Pool {
     pub rake_amount: u64,
     pub bump: u8,
     pub vault_bump: u8,
-    pub reserved: [u8; 32],
+    /// The league creator's share of the rake, set at settlement and kept in the vault until
+    /// `claim_creator` pays it, so the creator can never stop a settlement (review finding 1,
+    /// December 2026). Zero once paid, and for pools without a creator share.
+    pub creator_owed: u64,
+    pub reserved: [u8; 24],
 }
 
 impl Pool {
     pub const SPACE: usize = 8 + Pool::INIT_SPACE;
 
-    /// True once nothing more can leave the vault: a settled pool whose payouts were all
-    /// claimed, or a voided pool whose entries were all refunded.
+    /// True once nothing more can leave the vault: a settled pool whose payouts and creator
+    /// share were all paid, or a voided pool whose entries were all refunded.
     pub fn is_finished(&self) -> bool {
         match self.status {
-            PoolStatus::Settled => self.paid_out == self.payouts_total,
+            PoolStatus::Settled => self.paid_out == self.payouts_total && self.creator_owed == 0,
             PoolStatus::Voided => self.refunded == self.total_entered,
             _ => false,
         }
@@ -351,9 +372,14 @@ pub struct CreatePoolParams {
 }
 
 impl CreatePoolParams {
-    /// Checks the parameters against the config limits and the clock, and returns the
-    /// deadlines: entries root by `lock_at` + 30 minutes, settlement by `final_at` + 21 days.
-    pub fn validate(&self, limits: &ConfigLimits, now: i64) -> Result<(i64, i64)> {
+    /// Checks the parameters against the config's roles and limits and the clock, and returns
+    /// the deadlines: entries root by `lock_at` + 30 minutes, settlement by `final_at` + 21 days.
+    pub fn validate(
+        &self,
+        roles: &ConfigRoles,
+        limits: &ConfigLimits,
+        now: i64,
+    ) -> Result<(i64, i64)> {
         require!(
             self.entry_amount > 0 && self.entry_amount <= limits.max_entry_amount,
             BracketOracleError::InvalidEntryAmount
@@ -372,6 +398,16 @@ impl CreatePoolParams {
             BracketOracleError::InvalidCreatorShare
         );
         require!(
+            self.creator_share_bps <= limits.max_creator_share_bps,
+            BracketOracleError::CreatorShareAboveMax
+        );
+        // The operator signs pools alone, so it must not be able to name itself, or any other
+        // key of the platform, as the one who gets part of the rake.
+        require!(
+            ![roles.admin, roles.settler, roles.operator, roles.treasury].contains(&self.creator),
+            BracketOracleError::CreatorIsRole
+        );
+        require!(
             (1..=MAX_ENTRIES_PER_WALLET).contains(&self.max_entries_per_wallet),
             BracketOracleError::InvalidEntriesPerWallet
         );
@@ -384,8 +420,16 @@ impl CreatePoolParams {
         );
         require!(self.lock_at > now, BracketOracleError::LockInPast);
         require!(
+            self.lock_at - now <= MAX_LOCK_LEAD_SECS,
+            BracketOracleError::LockTooFar
+        );
+        require!(
             self.final_at >= self.lock_at,
             BracketOracleError::FinalBeforeLock
+        );
+        require!(
+            self.final_at - self.lock_at <= MAX_ROUND_SECS,
+            BracketOracleError::RoundTooLong
         );
         let root_deadline = self
             .lock_at
@@ -421,6 +465,7 @@ mod tests {
             max_pool_amount: 5_000 * USDC,
             max_open_amount: 20_000 * USDC,
             max_rake_bps: 1_000,
+            max_creator_share_bps: 3_000,
         }
     }
 
@@ -451,12 +496,15 @@ mod tests {
             paused: true,
             bump: 255,
             fee_vault_bump: 254,
-            reserved: [0; 63],
+            max_creator_share_bps: u16::MAX,
+            reserved: [0; 61],
         };
         let mut data = Vec::new();
         config.try_serialize(&mut data).unwrap();
         assert_eq!(data.len(), Config::SPACE);
-        assert_eq!(Config::SPACE, 8 + 5 * 32 + 4 * 8 + 2 + 1 + 1 + 64);
+        // The size never changes: new fields come out of `reserved`.
+        assert_eq!(Config::SPACE, 268);
+        assert_eq!(Config::SPACE, 8 + 5 * 32 + 4 * 8 + 2 + 1 + 1 + 1 + 2 + 61);
     }
 
     #[test]
@@ -525,6 +573,7 @@ mod tests {
             max_pool_amount: 25 * USDC,
             max_open_amount: 25 * USDC,
             max_rake_bps: 0,
+            max_creator_share_bps: 0,
         };
         equal.validate().unwrap();
     }
@@ -649,14 +698,17 @@ mod tests {
                 + 8 * 3
                 + 1
                 + 1
-                + 32
+                + 8
+                + 24
         );
+        // The size never changes: `creator_owed` came out of `reserved`.
+        assert_eq!(Pool::SPACE, 308);
         assert_eq!(Entry::SPACE, 8 + 32 + 32 + 1 + 8 + 32 + 1);
     }
 
     #[test]
     fn a_public_pool_gets_both_deadlines() {
-        let (root, settle) = params().validate(&limits(), NOW).unwrap();
+        let (root, settle) = params().validate(&roles(), &limits(), NOW).unwrap();
         assert_eq!(root, NOW + 3_600 + 30 * 60);
         assert_eq!(settle, NOW + 3 * 86_400 + 21 * 86_400);
     }
@@ -670,7 +722,7 @@ mod tests {
             min_players: 2,
             ..params()
         };
-        league.validate(&limits(), NOW).unwrap();
+        league.validate(&roles(), &limits(), NOW).unwrap();
     }
 
     #[test]
@@ -771,21 +823,105 @@ mod tests {
             ),
         ];
         for (params, error) in cases {
-            assert_eq!(code(params.validate(&limits(), NOW)), expected(error));
+            assert_eq!(
+                code(params.validate(&roles(), &limits(), NOW)),
+                expected(error)
+            );
         }
     }
 
     #[test]
-    fn deadlines_never_overflow() {
-        let late = CreatePoolParams {
+    fn a_pool_locks_within_sixty_days_and_ends_within_forty_five_more() {
+        let longest = CreatePoolParams {
+            lock_at: NOW + MAX_LOCK_LEAD_SECS,
+            final_at: NOW + MAX_LOCK_LEAD_SECS + MAX_ROUND_SECS,
+            ..params()
+        };
+        let (root, settle) = longest.validate(&roles(), &limits(), NOW).unwrap();
+        assert_eq!(root, longest.lock_at + ROOT_DEADLINE_SECS);
+        assert_eq!(settle, longest.final_at + SETTLE_DEADLINE_SECS);
+
+        let lock_too_far = CreatePoolParams {
+            lock_at: longest.lock_at + 1,
+            final_at: longest.lock_at + 1,
+            ..params()
+        };
+        assert_eq!(
+            code(lock_too_far.validate(&roles(), &limits(), NOW)),
+            expected(BracketOracleError::LockTooFar)
+        );
+        let round_too_long = CreatePoolParams {
+            final_at: longest.final_at + 1,
+            ..longest
+        };
+        assert_eq!(
+            code(round_too_long.validate(&roles(), &limits(), NOW)),
+            expected(BracketOracleError::RoundTooLong)
+        );
+        // A century ahead (review finding 4) is refused before any deadline is computed.
+        let century = CreatePoolParams {
             lock_at: i64::MAX - 10,
             final_at: i64::MAX - 10,
             ..params()
         };
         assert_eq!(
-            code(late.validate(&limits(), NOW)),
-            expected(BracketOracleError::MathOverflow)
+            code(century.validate(&roles(), &limits(), NOW)),
+            expected(BracketOracleError::LockTooFar)
         );
+    }
+
+    #[test]
+    fn the_creator_share_is_capped_by_the_config() {
+        let league = CreatePoolParams {
+            creator: Pubkey::new_unique(),
+            creator_share_bps: 3_001,
+            ..params()
+        };
+        assert_eq!(
+            code(league.validate(&roles(), &limits(), NOW)),
+            expected(BracketOracleError::CreatorShareAboveMax)
+        );
+        let higher_cap = ConfigLimits {
+            max_creator_share_bps: 10_000,
+            ..limits()
+        };
+        league.validate(&roles(), &higher_cap, NOW).unwrap();
+    }
+
+    #[test]
+    fn no_role_key_can_be_a_creator() {
+        let roles = roles();
+        for role in [roles.admin, roles.settler, roles.operator, roles.treasury] {
+            for share in [0, 3_000] {
+                let league = CreatePoolParams {
+                    creator: role,
+                    creator_share_bps: share,
+                    ..params()
+                };
+                assert_eq!(
+                    code(league.validate(&roles, &limits(), NOW)),
+                    expected(BracketOracleError::CreatorIsRole)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_creator_share_limit_stays_within_one_whole() {
+        let over = ConfigLimits {
+            max_creator_share_bps: 10_001,
+            ..limits()
+        };
+        assert_eq!(
+            code(over.validate()),
+            expected(BracketOracleError::InvalidCreatorShareLimit)
+        );
+        let update = ConfigUpdate {
+            max_creator_share_bps: Some(2_000),
+            ..ConfigUpdate::default()
+        };
+        let (_, limits, _) = update.apply(roles(), limits(), false).unwrap();
+        assert_eq!(limits.max_creator_share_bps, 2_000);
     }
 
     #[test]
@@ -874,7 +1010,8 @@ mod tests {
             rake_amount: 5 * USDC,
             bump: 255,
             vault_bump: 254,
-            reserved: [0; 32],
+            creator_owed: 0,
+            reserved: [0; 24],
         }
     }
 
@@ -884,6 +1021,9 @@ mod tests {
         assert!(!settled.is_finished());
         settled.paid_out = 45 * USDC;
         assert!(settled.is_finished());
+        // A creator share still in the vault keeps the pool open until `claim_creator`.
+        settled.creator_owed = 1_500_000;
+        assert!(!settled.is_finished());
 
         let mut voided = pool(PoolStatus::Voided);
         voided.refunded = 45 * USDC;

@@ -7,6 +7,11 @@ use crate::state::{Config, Pool, PoolStatus, VoidReason};
 
 /// Signed by the operator. It records the entries root and moves no money. The pause does not
 /// stop it: a pool already holding entries must still reach a root or a refund.
+///
+/// The operator names the entry count and total it built the root from, and the program refuses
+/// the root if an entry landed in between (review finding 5, December 2026). A pool short of
+/// players is voided here only from lock time on: before it, the pool may still fill, and only
+/// the settler may cancel it.
 #[derive(Accounts)]
 pub struct Lock<'info> {
     #[account(
@@ -21,7 +26,12 @@ pub struct Lock<'info> {
     pub operator: Signer<'info>,
 }
 
-pub fn lock_handler(ctx: Context<Lock>, entries_root: [u8; 32]) -> Result<()> {
+pub fn lock_handler(
+    ctx: Context<Lock>,
+    entries_root: [u8; 32],
+    entry_count: u32,
+    total_entered: u64,
+) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     let pool_key = ctx.accounts.pool.key();
     let pool = &mut ctx.accounts.pool;
@@ -37,6 +47,7 @@ pub fn lock_handler(ctx: Context<Lock>, entries_root: [u8; 32]) -> Result<()> {
     );
 
     if pool.player_count < pool.min_players {
+        require!(now >= pool.lock_at, BracketOracleError::TooEarlyToVoid);
         pool.status = PoolStatus::Voided;
         ctx.accounts.config.release(pool.max_amount)?;
         emit!(PoolVoided {
@@ -52,6 +63,10 @@ pub fn lock_handler(ctx: Context<Lock>, entries_root: [u8; 32]) -> Result<()> {
     require!(
         entries_root != [0; 32],
         BracketOracleError::EmptyEntriesRoot
+    );
+    require!(
+        entry_count == pool.entry_count && total_entered == pool.total_entered,
+        BracketOracleError::EntriesMismatch
     );
     pool.status = PoolStatus::Locked;
     pool.entries_root = entries_root;

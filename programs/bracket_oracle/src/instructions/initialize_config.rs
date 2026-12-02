@@ -69,7 +69,7 @@ pub fn initialize_config_handler(
     config.paused = false;
     config.bump = ctx.bumps.config;
     config.fee_vault_bump = ctx.bumps.fee_vault;
-    config.reserved = [0; 63];
+    config.reserved = [0; 61];
 
     emit!(ConfigInitialized {
         admin: roles.admin,
@@ -81,6 +81,7 @@ pub fn initialize_config_handler(
         max_pool_amount: limits.max_pool_amount,
         max_open_amount: limits.max_open_amount,
         max_rake_bps: limits.max_rake_bps,
+        max_creator_share_bps: limits.max_creator_share_bps,
     });
     Ok(())
 }

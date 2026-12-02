@@ -113,6 +113,48 @@ describe('lock, void and refund', () => {
       expect(state().status).toEqual({ locked: {} });
     });
 
+    // Review finding 5 (December 2026): an entry that lands between the backend's snapshot and
+    // `lock` must not be left out of the entries root.
+    it('refuses a root built from other entries than the pool holds', async () => {
+      await openPool(1, 2);
+      chain.setTime(params.lockAt - 600n);
+      const late = await newPlayer(chain, platform);
+      expectOk(await enter(chain, platform, pool, late, 0));
+      const stale = await lockPool(chain, platform, pool, ROOT, platform.operator, {
+        entryCount: 2,
+        totalEntered: 10n * USDC,
+      });
+      expectCode(stale, 'EntriesMismatch');
+      const wrongTotal = await lockPool(chain, platform, pool, ROOT, platform.operator, {
+        entryCount: 3,
+        totalEntered: 10n * USDC,
+      });
+      expectCode(wrongTotal, 'EntriesMismatch');
+      const wrongCount = await lockPool(chain, platform, pool, ROOT, platform.operator, {
+        entryCount: 2,
+        totalEntered: 15n * USDC,
+      });
+      expectCode(wrongCount, 'EntriesMismatch');
+      expectOk(
+        await lockPool(chain, platform, pool, ROOT, platform.operator, {
+          entryCount: 3,
+          totalEntered: 15n * USDC,
+        }),
+      );
+    });
+
+    // Review finding 5: before lock time a pool that is still filling cannot be voided by the
+    // operator through `lock`; only the settler may cancel it early.
+    it('voids a pool short of players only from lock time on', async () => {
+      await openPool(10, 9);
+      chain.setTime(params.lockAt - 1n);
+      expectCode(await lockPool(chain, platform, pool, ROOT), 'TooEarlyToVoid');
+      expect(state().status).toEqual({ open: {} });
+      atLock();
+      expectOk(await lockPool(chain, platform, pool, ROOT));
+      expect(state().status).toEqual({ voided: {} });
+    });
+
     it('is refused from 30 minutes after lock time', async () => {
       await openPool(1, 1);
       chain.setTime(params.lockAt + 1_800n);
