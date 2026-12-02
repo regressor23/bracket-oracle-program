@@ -14,6 +14,8 @@ import {
   USDC,
   type Sent,
 } from './support/chain.js';
+import { feeVaultAddress } from './support/program.js';
+import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 
 // Stage 3, task 1: the config, its roles and limits, `update_config` and `pause`.
 
@@ -116,6 +118,8 @@ describe('config', () => {
         deployer: key(by),
         program: new PublicKey(PROGRAM_ID),
         programData: key(options.programData ?? (await chain.programDataAddress())),
+        feeVault: key(feeVaultAddress(options.mint ?? mint)),
+        tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
         systemProgram: PublicKey.default,
       })
       .instruction();
@@ -170,6 +174,13 @@ describe('config', () => {
       expect(state!.maxRakeBps).toBe(1_000);
       expect(state!.paused).toBe(false);
       expect(state!.bump).toBe(configBump);
+
+      // The rake vault comes with the config, owned by the config PDA.
+      const feeVault = chain.token(feeVaultAddress(mint));
+      expect(feeVault.programAddress).toBe(TOKEN_PROGRAM_ADDRESS);
+      expect(feeVault.owner).toBe(CONFIG);
+      expect(feeVault.mint).toBe(mint);
+      expect(feeVault.amount).toBe(0n);
 
       const [event] = events(sent);
       expect(event?.name).toBe('configInitialized');

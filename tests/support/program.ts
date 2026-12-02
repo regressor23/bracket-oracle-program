@@ -20,6 +20,9 @@ export function pda(...seeds: (Buffer | Uint8Array)[]): Address {
 }
 
 export const CONFIG = pda(Buffer.from('config'));
+export const feeVaultAddress = (mint: Address) => pda(Buffer.from('fees'), key(mint).toBuffer());
+export const claimAddress = (pool: Address, wallet: Address) =>
+  pda(Buffer.from('claim'), key(pool).toBuffer(), key(wallet).toBuffer());
 export const poolAddress = (poolId: Uint8Array) => pda(Buffer.from('pool'), poolId);
 export const vaultAddress = (pool: Address) => pda(Buffer.from('vault'), key(pool).toBuffer());
 export const entryAddress = (pool: Address, wallet: Address, index: number) =>
@@ -88,6 +91,8 @@ export async function setUpPlatform(chain: Chain): Promise<Platform> {
       deployer: key(chain.deployer),
       program: programKey,
       programData: key(await chain.programDataAddress()),
+      feeVault: key(feeVaultAddress(platform.mint)),
+      tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
       systemProgram: PublicKey.default,
     })
     .instruction();
@@ -287,4 +292,59 @@ export async function refund(
     })
     .instruction();
   return chain.send([ix], [overrides.sender ?? platform.feePayer]);
+}
+
+const hexBytes = (hex: string) => Array.from(Buffer.from(hex, 'hex'));
+
+export async function settle(
+  chain: Chain,
+  platform: Platform,
+  pool: Address,
+  root: string,
+  total: bigint,
+  options: { settler?: KeyPairSigner; creatorToken?: Address | null } = {},
+) {
+  const settler = options.settler ?? platform.settler;
+  // Anchor takes `null` for an optional account that is left out.
+  const accounts: Record<string, PublicKey | null> = {
+    config: key(CONFIG),
+    pool: key(pool),
+    vault: key(vaultAddress(pool)),
+    feeVault: key(feeVaultAddress(platform.mint)),
+    creatorToken: options.creatorToken ? key(options.creatorToken) : null,
+    usdcMint: key(platform.mint),
+    settler: key(settler),
+    tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
+  };
+  const ix = await methods('settle')(hexBytes(root), bn(total))
+    .accountsStrict(accounts as never)
+    .instruction();
+  return chain.send([ix], [settler]);
+}
+
+export async function claim(
+  chain: Chain,
+  platform: Platform,
+  pool: Address,
+  wallet: Address,
+  amount: bigint,
+  proof: string[],
+  overrides: { walletToken?: Address; sender?: KeyPairSigner } = {},
+) {
+  const sender = overrides.sender ?? platform.feePayer;
+  const ix = await methods('claim')(bn(amount), proof.map(hexBytes))
+    .accountsStrict({
+      config: key(CONFIG),
+      pool: key(pool),
+      vault: key(vaultAddress(pool)),
+      claimStatus: key(claimAddress(pool, wallet)),
+      wallet: key(wallet),
+      walletToken: key(overrides.walletToken ?? (await usdcAta(chain, platform, wallet))),
+      usdcMint: key(platform.mint),
+      feePayer: key(sender),
+      tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
+      systemProgram: PublicKey.default,
+    })
+    .instruction();
+  return chain.send([ix], [sender]);
 }

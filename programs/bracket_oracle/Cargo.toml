@@ -27,6 +27,12 @@ anchor-lang = "1.2.1"
 # Token-2022 at runtime (stage 3 spec, «Мала поверхня»). The `token_2022` feature is compiled in
 # only because Anchor 1.2.1's `token::` init constraints and IDL types refer to its modules.
 anchor-spl = { version = "1.2.1", default-features = false, features = ["token", "token_2022", "associated_token", "solana-v3"] }
+# SHA-256 for payout proofs: the syscall on-chain, the sha2 crate in host tests.
+solana-sha256-hasher = { version = "3.1.0", features = ["sha2"] }
+
+[dev-dependencies]
+# Reads the engine's payout test vectors in the host tests.
+serde_json = "1"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

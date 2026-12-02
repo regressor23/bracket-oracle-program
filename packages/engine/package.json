@@ -1,8 +1,8 @@
 {
   "name": "@bracket-oracle/engine",
   "license": "Apache-2.0",
-  "version": "0.8.0",
-  "description": "Bracket Oracle scoring engine: canonical hashing, format templates, stage outcomes, prediction documents, scoring, ranking and merkle roots; payouts next.",
+  "version": "0.9.0",
+  "description": "Bracket Oracle scoring engine: canonical hashing, format templates, stage outcomes, prediction documents, scoring, ranking, entries roots and payout roots; the payouts formula next.",
   "type": "module",
   "exports": {
     ".": {
@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
+    "@scure/base": "^2.4.0",
     "zod": "^4.6.7"
   }
 }

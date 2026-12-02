@@ -21,6 +21,17 @@ export {
   type EntryProof,
 } from './entries.js';
 export {
+  PAYOUT_LEAF_DOMAIN,
+  payoutLeafBytes,
+  payoutLeafHash,
+  payoutLeafSchema,
+  payoutProof,
+  payoutsRoot,
+  type PayoutLeaf,
+  type PayoutProof,
+  type PayoutsRoot,
+} from './payouts.js';
+export {
   ENTRIES_ROOT_MEMO_PREFIX,
   entriesRootMemo,
   parseEntriesRootMemo,

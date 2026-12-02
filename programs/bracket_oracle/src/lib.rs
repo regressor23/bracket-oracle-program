@@ -1,8 +1,8 @@
 //! Bracket Oracle on-chain program: an escrow for USDC bracket pools.
 //!
 //! Stage 3 builds it task by task (see `SECURITY.md` and the README). So far: the config (who
-//! may do what, the only currency, the limits and the pause), pools, paid entries, lock, void
-//! and refunds.
+//! may do what, the only currency, the limits and the pause), pools, paid entries, lock, void,
+//! refunds, settlement and claims.
 
 use anchor_lang::prelude::*;
 
@@ -10,6 +10,7 @@ pub mod constants;
 pub mod error;
 pub mod events;
 pub mod instructions;
+pub mod merkle;
 pub mod state;
 
 pub use constants::*;
@@ -66,6 +67,18 @@ pub mod bracket_oracle {
     /// Pays one entry of a voided pool back to its wallet and closes the entry. Anyone may send it.
     pub fn refund(ctx: Context<Refund>) -> Result<()> {
         refund_handler(ctx)
+    }
+
+    /// Records the payouts root of a locked pool and takes the rake, which the program computes
+    /// itself: payouts and rake must add up to the entries exactly. Signed by the settler
+    /// multisig, before the scheduled final + 21 days.
+    pub fn settle(ctx: Context<Settle>, payouts_root: [u8; 32], payouts_total: u64) -> Result<()> {
+        settle_handler(ctx, payouts_root, payouts_total)
+    }
+
+    /// Pays a wallet its amount from a settled pool against a merkle proof, once. Anyone may send it.
+    pub fn claim(ctx: Context<Claim>, amount: u64, proof: Vec<[u8; 32]>) -> Result<()> {
+        claim_handler(ctx, amount, proof)
     }
 }
 

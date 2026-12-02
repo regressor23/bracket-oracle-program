@@ -1,8 +1,8 @@
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::bpf_loader_upgradeable;
-use anchor_spl::token::Mint;
+use anchor_spl::token::{Mint, Token, TokenAccount};
 
-use crate::constants::{CONFIG_SEED, USDC_DECIMALS};
+use crate::constants::{CONFIG_SEED, FEES_SEED, USDC_DECIMALS};
 use crate::error::BracketOracleError;
 use crate::events::ConfigInitialized;
 use crate::program::BracketOracle;
@@ -38,6 +38,18 @@ pub struct InitializeConfig<'info> {
             @ BracketOracleError::NotUpgradeAuthority,
     )]
     pub program_data: Account<'info, ProgramData>,
+    /// Collects the rake of every pool; only the config PDA can move it, through `withdraw_fees`.
+    #[account(
+        init,
+        payer = deployer,
+        seeds = [FEES_SEED, usdc_mint.key().as_ref()],
+        bump,
+        token::mint = usdc_mint,
+        token::authority = config,
+        token::token_program = token_program,
+    )]
+    pub fee_vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
 }
 
@@ -56,7 +68,8 @@ pub fn initialize_config_handler(
     config.open_amount = 0;
     config.paused = false;
     config.bump = ctx.bumps.config;
-    config.reserved = [0; 64];
+    config.fee_vault_bump = ctx.bumps.fee_vault;
+    config.reserved = [0; 63];
 
     emit!(ConfigInitialized {
         admin: roles.admin,

@@ -36,6 +36,8 @@ const [configAddress] = PublicKey.findProgramAddressSync(
   program.programId,
 );
 const [programData] = PublicKey.findProgramAddressSync([program.programId.toBuffer()], LOADER_V3);
+const feeVaultOf = (mint: PublicKey) =>
+  PublicKey.findProgramAddressSync([Buffer.from('fees'), mint.toBuffer()], program.programId)[0];
 
 /** A 6-decimal mint on classic SPL Token, like USDC. */
 async function createMint(): Promise<PublicKey> {
@@ -85,6 +87,8 @@ function initializeConfig(mint: PublicKey) {
       deployer,
       program: program.programId,
       programData,
+      feeVault: feeVaultOf(mint),
+      tokenProgram: TOKEN_PROGRAM,
       systemProgram: SystemProgram.programId,
     })
     .rpc();

@@ -6,13 +6,13 @@ LoL tournaments, with free pools and USDC pools on Solana.
 This repository is public on purpose: everything needed to check a pool's result without trusting
 us lives here.
 
-| Path                      | What                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------- |
-| `programs/bracket_oracle` | Anchor program that holds pool funds and settles them by merkle root                              |
-| `packages/engine`         | Canonical JSON, hashing and [format templates](packages/engine/formats); scoring and payouts next |
-| `packages/verify`         | `bracket-oracle-verify` CLI: recompute hashes, formats, roots, anchors and seals yourself         |
-| `packages/anchor`         | `bracket-oracle-anchor` CLI: anchor a contest's entries root on Solana as an SPL Memo             |
-| `tests`                   | Integration tests that run the program in LiteSVM and on a local validator                        |
+| Path                      | What                                                                                               |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
+| `programs/bracket_oracle` | Anchor program that holds pool funds and settles them by merkle root                               |
+| `packages/engine`         | Canonical JSON, hashing and [format templates](packages/engine/formats); scoring and payouts next  |
+| `packages/verify`         | `bracket-oracle-verify` CLI: recompute hashes, formats, roots, payouts, anchors and seals yourself |
+| `packages/anchor`         | `bracket-oracle-anchor` CLI: anchor a contest's entries root on Solana as an SPL Memo              |
+| `tests`                   | Integration tests that run the program in LiteSVM and on a local validator                         |
 
 ## How verification will work
 
@@ -24,21 +24,23 @@ us lives here.
    with the values on-chain.
 
 Status: stage 3 in progress since 2 December 2026. The program has its config, pools, paid
-entries, lock, void and refunds; settlement and claims follow task by task. Devnet still runs the
-stage 0 skeleton until the stage 3 program is complete.
+entries, lock, void, refunds, settlement and claims; rake withdrawal and closing pools follow.
+Devnet still runs the stage 0 skeleton until the stage 3 program is complete.
 
 ## The program so far
 
-| Instruction         | Signed by                                           | What it does                                                                                                                                      |
-| ------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `initialize_config` | the program's upgrade authority, once               | records the roles, the USDC mint (classic SPL Token, 6 decimals) and the limits                                                                   |
-| `update_config`     | admin: a Squads multisig with a timelock            | changes the settler, operator, treasury, limits or the pause; never the admin or the mint                                                         |
-| `pause`             | settler: a Squads multisig 2 of 3, no timelock      | stops new pools and entries at once; only the admin lifts the pause                                                                               |
-| `create_pool`       | operator (the backend's key)                        | opens a USDC pool and its vault; entry fee, limit, rake, creator share, entries per wallet, minimum of players, lock and final are fixed for good |
-| `enter`             | the player, with the platform's fee payer           | moves one entry fee into the pool's vault before lock; up to three entries per wallet, numbered in order; the player needs no SOL                 |
-| `lock`              | operator                                            | records the entries root before lock time + 30 minutes; with fewer players than the pool's minimum it voids the pool instead                      |
-| `void`              | settler at any time; anyone after a missed deadline | voids an open or locked pool and releases its reservation in the open limit                                                                       |
-| `refund`            | anyone                                              | pays one entry of a voided pool back to the USDC associated account of its wallet and closes the entry; the rent goes back to whoever paid it     |
+| Instruction         | Signed by                                           | What it does                                                                                                                                                                                                                                                                        |
+| ------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize_config` | the program's upgrade authority, once               | records the roles, the USDC mint (classic SPL Token, 6 decimals) and the limits                                                                                                                                                                                                     |
+| `update_config`     | admin: a Squads multisig with a timelock            | changes the settler, operator, treasury, limits or the pause; never the admin or the mint                                                                                                                                                                                           |
+| `pause`             | settler: a Squads multisig 2 of 3, no timelock      | stops new pools and entries at once; only the admin lifts the pause                                                                                                                                                                                                                 |
+| `create_pool`       | operator (the backend's key)                        | opens a USDC pool and its vault; entry fee, limit, rake, creator share, entries per wallet, minimum of players, lock and final are fixed for good                                                                                                                                   |
+| `enter`             | the player, with the platform's fee payer           | moves one entry fee into the pool's vault before lock; up to three entries per wallet, numbered in order; the player needs no SOL                                                                                                                                                   |
+| `lock`              | operator                                            | records the entries root before lock time + 30 minutes; with fewer players than the pool's minimum it voids the pool instead                                                                                                                                                        |
+| `void`              | settler at any time; anyone after a missed deadline | voids an open or locked pool and releases its reservation in the open limit                                                                                                                                                                                                         |
+| `refund`            | anyone                                              | pays one entry of a voided pool back to the USDC associated account of its wallet and closes the entry; the rent goes back to whoever paid it                                                                                                                                       |
+| `settle`            | settler: a Squads multisig 2 of 3                   | records the payouts root of a locked pool before the scheduled final + 21 days; the program computes the rake (⌊entries × rake / 10,000⌋) and accepts the root only if payouts + rake = entries exactly; the league creator's share goes to the creator, the rest to the rake vault |
+| `claim`             | anyone, with the platform's fee payer               | pays a wallet its amount from a settled pool against a merkle proof of its payout leaf, once, into the wallet's own USDC account                                                                                                                                                    |
 
 The operator is the backend's hot key: it can create and lock pools but holds no other role and
 never moves money. Limits at launch: $25 per entry, $5,000 per pool, $20,000 across open pools;
@@ -46,7 +48,9 @@ every open pool reserves its whole limit against the $20,000.
 Deadlines are fixed in the code (`constants.rs`): the entries root must reach the pool within
 30 minutes of lock, and settlement must happen within 21 days of the scheduled final; after either
 deadline anyone can void the pool and every player takes their entry back. The pause stops only
-new pools and entries: lock, void and refunds always work.
+new pools and entries: lock, void, refunds, settlement and claims always work. Payout leaves and
+their proofs are described in [packages/engine/roots](packages/engine/roots/README.md#payout-leaves);
+the engine, the program and a Python script reproduce the same test vectors.
 
 ## Anchoring entries roots today
 
