@@ -1,7 +1,8 @@
 //! Bracket Oracle on-chain program: an escrow for USDC bracket pools.
 //!
 //! Stage 3 builds it task by task (see `SECURITY.md` and the README). So far: the config (who
-//! may do what, the only currency, the limits and the pause), pools and paid entries.
+//! may do what, the only currency, the limits and the pause), pools, paid entries, lock, void
+//! and refunds.
 
 use anchor_lang::prelude::*;
 
@@ -49,6 +50,22 @@ pub mod bracket_oracle {
     /// from 0.
     pub fn enter(ctx: Context<Enter>, index: u8) -> Result<()> {
         enter_handler(ctx, index)
+    }
+
+    /// Records the entries root and closes the pool to entries; with fewer players than the
+    /// minimum it voids the pool instead. Signed by the operator, before lock time + 30 minutes.
+    pub fn lock(ctx: Context<Lock>, entries_root: [u8; 32]) -> Result<()> {
+        lock_handler(ctx, entries_root)
+    }
+
+    /// Voids an open or locked pool: the settler at any time, anyone after a missed deadline.
+    pub fn void(ctx: Context<Void>) -> Result<()> {
+        void_handler(ctx)
+    }
+
+    /// Pays one entry of a voided pool back to its wallet and closes the entry. Anyone may send it.
+    pub fn refund(ctx: Context<Refund>) -> Result<()> {
+        refund_handler(ctx)
     }
 }
 

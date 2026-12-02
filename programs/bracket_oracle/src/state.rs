@@ -64,6 +64,15 @@ impl Config {
         self.treasury = roles.treasury;
     }
 
+    /// A pool that is settled or voided gives back its reservation in the open limit.
+    pub fn release(&mut self, max_amount: u64) -> Result<()> {
+        self.open_amount = self
+            .open_amount
+            .checked_sub(max_amount)
+            .ok_or(BracketOracleError::MathOverflow)?;
+        Ok(())
+    }
+
     pub fn set_limits(&mut self, limits: &ConfigLimits) {
         self.max_entry_amount = limits.max_entry_amount;
         self.max_pool_amount = limits.max_pool_amount;
@@ -225,6 +234,36 @@ pub struct Pool {
 
 impl Pool {
     pub const SPACE: usize = 8 + Pool::INIT_SPACE;
+}
+
+/// Why a pool was voided.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoidReason {
+    /// Fewer players than the pool's minimum at lock.
+    TooFewPlayers,
+    /// The settler multisig voided it.
+    Settler,
+    /// No entries root 30 minutes after lock time; anyone may void.
+    RootTimeout,
+    /// No settlement 21 days after the scheduled final; anyone may void.
+    SettleTimeout,
+}
+
+/// Who may void a pool, and why. The settler may void an open or locked pool at any time;
+/// anyone else only after the pool missed a deadline. Returns `None` when the void is refused.
+pub fn void_reason(
+    status: PoolStatus,
+    by_settler: bool,
+    now: i64,
+    root_deadline: i64,
+    settle_deadline: i64,
+) -> Option<VoidReason> {
+    match status {
+        PoolStatus::Open | PoolStatus::Locked if by_settler => Some(VoidReason::Settler),
+        PoolStatus::Open if now >= root_deadline => Some(VoidReason::RootTimeout),
+        PoolStatus::Locked if now >= settle_deadline => Some(VoidReason::SettleTimeout),
+        _ => None,
+    }
 }
 
 /// One paid entry: the record a refund pays back from.
@@ -696,5 +735,38 @@ mod tests {
             code(late.validate(&limits(), NOW)),
             expected(BracketOracleError::MathOverflow)
         );
+    }
+
+    #[test]
+    fn the_settler_voids_open_and_locked_pools_at_any_time() {
+        for status in [PoolStatus::Open, PoolStatus::Locked] {
+            assert_eq!(
+                void_reason(status, true, 0, 100, 200),
+                Some(VoidReason::Settler)
+            );
+        }
+    }
+
+    #[test]
+    fn anyone_voids_only_after_a_missed_deadline() {
+        assert_eq!(void_reason(PoolStatus::Open, false, 99, 100, 200), None);
+        assert_eq!(
+            void_reason(PoolStatus::Open, false, 100, 100, 200),
+            Some(VoidReason::RootTimeout)
+        );
+        assert_eq!(void_reason(PoolStatus::Locked, false, 199, 100, 200), None);
+        assert_eq!(
+            void_reason(PoolStatus::Locked, false, 200, 100, 200),
+            Some(VoidReason::SettleTimeout)
+        );
+    }
+
+    #[test]
+    fn settled_and_voided_pools_stay_as_they_are() {
+        for status in [PoolStatus::Settled, PoolStatus::Voided] {
+            for by_settler in [true, false] {
+                assert_eq!(void_reason(status, by_settler, i64::MAX, 0, 0), None);
+            }
+        }
     }
 }
