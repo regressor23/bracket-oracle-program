@@ -330,7 +330,14 @@ impl FuzzTest {
             self.world.fee_vault,
         ))
         .instruction();
-        assert!(self.send(ix, "initialize_config"), "setup: config");
+        let result = self
+            .trident
+            .process_transaction(&[ix], Some("initialize_config"));
+        assert!(
+            result.is_success(),
+            "setup: config refused:\n{}",
+            result.logs()
+        );
     }
 
     // ------------------------------------------------------------------ flows

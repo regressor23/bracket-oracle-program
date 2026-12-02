@@ -125,6 +125,7 @@ jobs:
         with:
           name: bracket-oracle-program
           path: target
+      - run: ls -la target/deploy target/idl
       - name: Fuzz every instruction against the invariants of the stage 3 spec
         working-directory: trident-tests
         env:
