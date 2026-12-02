@@ -1,6 +1,6 @@
 import { BN } from '@anchor-lang/core';
 import { address, generateKeyPairSigner, type Address, type KeyPairSigner } from '@solana/kit';
-import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
+import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import { PublicKey } from '@solana/web3.js';
 import { expect } from 'vitest';
 import { errorCode, key, methods, PROGRAM_ID, USDC, type Chain, type Sent } from './chain.js';
@@ -43,7 +43,9 @@ export function expectCode(sent: Sent, name: string) {
 
 /** Anchor's own error codes for account checks. */
 export const ANCHOR = {
+  constraintHasOne: 2001,
   constraintSeeds: 2006,
+  constraintAssociated: 2009,
   constraintTokenMint: 2014,
   constraintTokenOwner: 2015,
   accountNotInitialized: 3012,
@@ -229,4 +231,60 @@ export async function enter(
     .accountsStrict(accounts as never)
     .instruction();
   return chain.send([ix], [platform.feePayer, player.signer]);
+}
+
+export async function lockPool(
+  chain: Chain,
+  platform: Platform,
+  pool: Address,
+  root: Uint8Array = new Uint8Array(32).fill(9),
+  operator: KeyPairSigner = platform.operator,
+) {
+  const ix = await methods('lock')(Array.from(root))
+    .accountsStrict({ config: key(CONFIG), pool: key(pool), operator: key(operator) })
+    .instruction();
+  return chain.send([ix], [operator]);
+}
+
+export async function voidPool(chain: Chain, pool: Address, by: KeyPairSigner) {
+  const ix = await methods('void')()
+    .accountsStrict({ config: key(CONFIG), pool: key(pool), authority: key(by) })
+    .instruction();
+  return chain.send([ix], [by]);
+}
+
+/** The wallet's USDC associated token account, created empty if it does not exist yet. */
+export async function usdcAta(chain: Chain, platform: Platform, wallet: Address): Promise<Address> {
+  const [ata] = await findAssociatedTokenPda({
+    owner: wallet,
+    mint: platform.mint,
+    tokenProgram: TOKEN_PROGRAM_ADDRESS,
+  });
+  if (!chain.svm.getAccount(ata).exists) {
+    await chain.createTokenAccount(wallet, platform.mint, 0n, ata);
+  }
+  return ata;
+}
+
+export async function refund(
+  chain: Chain,
+  platform: Platform,
+  pool: Address,
+  wallet: Address,
+  index: number,
+  overrides: { walletToken?: Address; rentPayer?: Address; sender?: KeyPairSigner } = {},
+) {
+  const ix = await methods('refund')()
+    .accountsStrict({
+      config: key(CONFIG),
+      pool: key(pool),
+      vault: key(vaultAddress(pool)),
+      entry: key(entryAddress(pool, wallet, index)),
+      walletToken: key(overrides.walletToken ?? (await usdcAta(chain, platform, wallet))),
+      rentPayer: key(overrides.rentPayer ?? platform.feePayer.address),
+      usdcMint: key(platform.mint),
+      tokenProgram: key(TOKEN_PROGRAM_ADDRESS),
+    })
+    .instruction();
+  return chain.send([ix], [overrides.sender ?? platform.feePayer]);
 }

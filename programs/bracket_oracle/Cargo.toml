@@ -26,7 +26,7 @@ anchor-lang = "1.2.1"
 # Classic SPL Token only: `Program<Token>`, `Account<Mint>` and `Account<TokenAccount>` refuse
 # Token-2022 at runtime (stage 3 spec, «Мала поверхня»). The `token_2022` feature is compiled in
 # only because Anchor 1.2.1's `token::` init constraints and IDL types refer to its modules.
-anchor-spl = { version = "1.2.1", default-features = false, features = ["token", "token_2022", "solana-v3"] }
+anchor-spl = { version = "1.2.1", default-features = false, features = ["token", "token_2022", "associated_token", "solana-v3"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

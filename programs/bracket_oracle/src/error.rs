@@ -57,4 +57,14 @@ pub enum BracketOracleError {
     PoolFull,
     #[msg("Arithmetic overflow")]
     MathOverflow,
+    #[msg("The entries root came later than 30 minutes after lock time")]
+    RootDeadlinePassed,
+    #[msg("The entries root cannot be empty")]
+    EmptyEntriesRoot,
+    #[msg("Only the settler can void before a deadline has passed")]
+    VoidNotAllowed,
+    #[msg("Only an open or locked pool can be voided")]
+    PoolNotVoidable,
+    #[msg("Refunds are paid only from a voided pool")]
+    PoolNotVoided,
 }

@@ -168,9 +168,14 @@ export class Chain {
     return mint;
   }
 
-  /** A token account of `mint` owned by `owner`, holding `amount` base units. */
-  async createTokenAccount(owner: Address, mint: Address, amount = 0n): Promise<Address> {
-    const account = (await generateKeyPairSigner()).address;
+  /** A token account of `mint` owned by `owner`, holding `amount` base units; at `at` if given. */
+  async createTokenAccount(
+    owner: Address,
+    mint: Address,
+    amount = 0n,
+    at?: Address,
+  ): Promise<Address> {
+    const account = at ?? (await generateKeyPairSigner()).address;
     const data = getTokenEncoder().encode({
       mint,
       owner,

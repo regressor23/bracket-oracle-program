@@ -1,5 +1,7 @@
 use anchor_lang::prelude::*;
 
+use crate::state::VoidReason;
+
 /// The config was created; the full state, so indexers need nothing else.
 #[event]
 pub struct ConfigInitialized {
@@ -63,4 +65,35 @@ pub struct Entered {
     pub entry_count: u32,
     pub player_count: u32,
     pub total_entered: u64,
+}
+
+/// The operator recorded the entries root; the pool takes no more entries.
+#[event]
+pub struct PoolLocked {
+    pub pool: Pubkey,
+    pub entries_root: [u8; 32],
+    pub entry_count: u32,
+    pub player_count: u32,
+    pub total_entered: u64,
+    pub unix_timestamp: i64,
+}
+
+/// The pool was voided; every entry can now be refunded in full.
+#[event]
+pub struct PoolVoided {
+    pub pool: Pubkey,
+    pub reason: VoidReason,
+    pub by: Pubkey,
+    pub total_entered: u64,
+    pub unix_timestamp: i64,
+}
+
+/// One entry went back to its wallet.
+#[event]
+pub struct Refunded {
+    pub pool: Pubkey,
+    pub wallet: Pubkey,
+    pub index: u8,
+    pub amount: u64,
+    pub refunded: u64,
 }
