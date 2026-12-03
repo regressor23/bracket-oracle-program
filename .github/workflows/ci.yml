@@ -98,6 +98,95 @@ jobs:
             target/idl/*.json
           if-no-files-found: error
 
+  demo:
+    # The devnet demo's path on a local validator, where SIMD-0500 is active as on devnet: the
+    # program built as SBPF v3 for a fresh address, deployed with solana program deploy and a
+    # buffer key of our own, then every step of tests/demo/devnet-demo.ts.
+    name: Devnet demo on a local validator (SBPF v3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AGAVE_VERSION: v4.1.2
+      ANCHOR_VERSION: 1.2.1
+      RPC: http://127.0.0.1:8899
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache Solana toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-${{ env.AGAVE_VERSION }}
+      - name: Install Agave (Solana CLI)
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/solana" ]; then
+            sh -c "$(curl -sSfL https://release.anza.xyz/${AGAVE_VERSION}/install)"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Anchor CLI
+        run: npm install -g @anchor-lang/cli@${ANCHOR_VERSION}
+      - name: Throwaway keys
+        run: |
+          keys="$RUNNER_TEMP/keys"
+          mkdir -p "$keys"
+          for name in deployer program buffer; do
+            solana-keygen new --no-bip39-passphrase --silent --outfile "$keys/$name.json" > /dev/null
+          done
+          echo "KEYS=$keys" >> "$GITHUB_ENV"
+          echo "PROGRAM_ID=$(solana-keygen pubkey "$keys/program.json")" >> "$GITHUB_ENV"
+      - name: Build as SBPF v3 for the fresh address
+        run: |
+          stage3=$(sed -n 's/^declare_id!("\(.*\)");$/\1/p' programs/bracket_oracle/src/lib.rs)
+          sed -i "s/$stage3/$PROGRAM_ID/" programs/bracket_oracle/src/lib.rs Anchor.toml
+          (cd programs/bracket_oracle && cargo-build-sbf --arch v3)
+          mkdir -p target/idl
+          anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
+          grep -q "\"address\": \"$PROGRAM_ID\"" target/idl/bracket_oracle.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Start a local validator
+        run: |
+          solana-test-validator --reset --quiet --ledger "$RUNNER_TEMP/ledger" \
+            --mint "$(solana-keygen pubkey "$KEYS/deployer.json")" > "$RUNNER_TEMP/validator.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            solana -u "$RPC" cluster-version > /dev/null 2>&1 && break
+            sleep 1
+          done
+          solana -u "$RPC" feature status B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g | grep -q "active since"
+      - name: Deploy the way the devnet demo does
+        run: |
+          set -o pipefail
+          solana -u "$RPC" -k "$KEYS/deployer.json" program deploy target/deploy/bracket_oracle.so \
+            --program-id "$KEYS/program.json" \
+            --buffer "$KEYS/buffer.json" \
+            --upgrade-authority "$KEYS/deployer.json" 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          if grep -qi "seed phrase" "$RUNNER_TEMP/deploy.log"; then
+            echo "::error::solana program deploy printed a seed phrase"
+            exit 1
+          fi
+      - name: Run the demo
+        working-directory: tests
+        run: |
+          DEPLOYER_KEYPAIR="$KEYS/deployer.json" DEVNET_RPC="$RPC" EXPLORER_CLUSTER=custom \
+            DEMO_OUT="$RUNNER_TEMP/demo.json" node --experimental-strip-types demo/devnet-demo.ts
+          node -e '
+            const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const want = { player1: "$107.00", player2: "$101.00", creator: "$0.60", treasury: "$1.40" };
+            if (JSON.stringify(d.leagueBalancesAfter) !== JSON.stringify(want)) {
+              console.error("unexpected balances", d.leagueBalancesAfter);
+              process.exit(1);
+            }
+            console.log(d.steps.length + " transactions, balances as expected");
+          ' "$RUNNER_TEMP/demo.json"
+
   verifiable:
     name: Verifiable build
     runs-on: ubuntu-latest
