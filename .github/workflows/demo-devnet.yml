@@ -1,0 +1,205 @@
+# Hackathon demo of the pool program on Solana devnet (Perps and Prediction Markets, December 2026).
+# Run it from Actions → Devnet demo.
+#
+# It deploys this commit's program to a separate demo address, never to the stage 3 address in
+# lib.rs (that one waits for the Squads multisig, stage 3 task 7), then runs tests/demo/devnet-demo.ts:
+# a league pool entered, locked, settled, claimed and closed, and a pool voided and refunded. The
+# USDC is a test mint; no real money is involved.
+#
+# Needs the DEVNET_DEPLOYER_KEYPAIR repository secret: it pays and stays the upgrade authority of
+# the demo deployment. The first run makes a new demo address; pass it as demo_program_id to run
+# the demo again on the same deployment.
+name: Devnet demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      demo_program_id:
+        description: Address of an earlier demo deployment to upgrade and reuse (empty makes a new one)
+        type: string
+        default: ''
+      use_rpc:
+        description: Send deploy transactions through the RPC instead of validator TPUs
+        type: boolean
+        default: false
+
+concurrency:
+  group: demo-devnet
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    name: Deploy the demo and run two pools on devnet
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AGAVE_VERSION: v4.1.2
+      ANCHOR_VERSION: 1.2.1
+      CLUSTER_URL: https://api.devnet.solana.com
+    steps:
+      - name: Check that the deployer secret is set
+        env:
+          DEPLOYER_KEYPAIR: ${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}
+        run: |
+          if [ -z "$DEPLOYER_KEYPAIR" ]; then
+            echo "::error::Add the DEVNET_DEPLOYER_KEYPAIR repository secret"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Cache Solana toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-${{ env.AGAVE_VERSION }}
+      - name: Install Agave (Solana CLI)
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/solana" ]; then
+            sh -c "$(curl -sSfL "https://release.anza.xyz/${AGAVE_VERSION}/install")"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Anchor CLI
+        run: npm install -g "@anchor-lang/cli@${ANCHOR_VERSION}"
+
+      - name: Write the deployer key and pick the demo address
+        env:
+          DEPLOYER_KEYPAIR: ${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}
+          REUSE: ${{ inputs.demo_program_id }}
+        run: |
+          umask 077
+          KEYS_DIR="$RUNNER_TEMP/demo-keys"
+          echo "KEYS_DIR=$KEYS_DIR" >> "$GITHUB_ENV"
+          mkdir -p "$KEYS_DIR"
+          printf '%s' "$DEPLOYER_KEYPAIR" > "$KEYS_DIR/deployer.json"
+          stage3=$(sed -n 's/^declare_id!("\(.*\)");$/\1/p' programs/bracket_oracle/src/lib.rs)
+          if [ -n "$REUSE" ]; then
+            demo="$REUSE"
+            program_arg="$REUSE"
+          else
+            # The address keypair is only needed for the first deploy; upgrades need the
+            # deployer alone, so it is not kept.
+            solana-keygen new --no-bip39-passphrase --silent --outfile "$KEYS_DIR/demo-program.json"
+            demo=$(solana-keygen pubkey "$KEYS_DIR/demo-program.json")
+            program_arg="$KEYS_DIR/demo-program.json"
+          fi
+          if [ "$demo" = "$stage3" ]; then
+            echo "::error::The demo never deploys to the stage 3 address $stage3"
+            exit 1
+          fi
+          {
+            echo "STAGE3_ID=$stage3"
+            echo "DEMO_PROGRAM_ID=$demo"
+            echo "PROGRAM_ARG=$program_arg"
+            echo "DEPLOYER=$(solana-keygen pubkey "$KEYS_DIR/deployer.json")"
+          } >> "$GITHUB_ENV"
+          solana config set --url "$CLUSTER_URL" --keypair "$KEYS_DIR/deployer.json" --commitment confirmed
+          echo "Demo program: $demo"
+
+      # Same source as this commit; only the declared address changes, in the runner's checkout.
+      - name: Build the program for the demo address
+        run: |
+          sed -i "s/$STAGE3_ID/$DEMO_PROGRAM_ID/" programs/bracket_oracle/src/lib.rs Anchor.toml
+          (cd programs/bracket_oracle && cargo-build-sbf)
+          mkdir -p target/idl
+          anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
+          grep -q "\"address\": \"$DEMO_PROGRAM_ID\"" target/idl/bracket_oracle.json
+
+      - name: Check the deployer balance
+        run: |
+          size=$(stat -c %s target/deploy/bracket_oracle.so)
+          rent() { solana rent "$1" --lamports | grep -o '[0-9]\+' | head -n 1; }
+          sol() { awk -v lamports="$1" 'BEGIN { printf "%.3f", lamports / 1e9 }'; }
+          # The binary goes into a temporary buffer (refunded afterwards); a first deploy also
+          # funds the program data account. The demo itself needs well under 0.2 SOL.
+          needed=$(rent $((size + 37)))
+          if ! solana program show "$DEMO_PROGRAM_ID" > /dev/null 2>&1; then
+            needed=$((needed + $(rent $((size + 45)))))
+          fi
+          needed=$((needed + 200000000))
+          balance=$(solana balance --lamports | grep -o '[0-9]\+' | head -n 1)
+          echo "Binary: $size bytes. Needed: about $(sol "$needed") SOL. Balance: $(sol "$balance") SOL."
+          if [ "$balance" -lt "$needed" ]; then
+            echo "::error::The deployer $DEPLOYER has $(sol "$balance") SOL; the demo needs about $(sol "$needed") SOL. Request devnet SOL for $DEPLOYER at https://faucet.solana.com and run the workflow again."
+            exit 1
+          fi
+
+      - name: Deploy the demo program
+        id: deploy
+        env:
+          USE_RPC: ${{ inputs.use_rpc }}
+        run: |
+          extra=()
+          if [ "$USE_RPC" = "true" ]; then
+            extra+=(--use-rpc)
+          fi
+          solana program deploy target/deploy/bracket_oracle.so \
+            --program-id "$PROGRAM_ARG" \
+            --upgrade-authority "$KEYS_DIR/deployer.json" \
+            --max-sign-attempts 50 \
+            "${extra[@]}"
+
+      - name: Return SOL from unfinished buffers
+        if: failure() && steps.deploy.outcome == 'failure'
+        run: solana program close --buffers
+
+      - run: pnpm install --frozen-lockfile
+      # The demo takes payout roots and proofs from the engine's dist.
+      - run: pnpm build
+
+      - name: Run the demo
+        working-directory: tests
+        env:
+          DEVNET_RPC: ${{ env.CLUSTER_URL }}
+        run: |
+          DEPLOYER_KEYPAIR="$KEYS_DIR/deployer.json" DEMO_OUT="$RUNNER_TEMP/demo-transactions.json" \
+            node --experimental-strip-types demo/devnet-demo.ts
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Devnet demo"
+            echo
+            echo "- Program: \`$DEMO_PROGRAM_ID\` ([Solana Explorer](https://explorer.solana.com/address/$DEMO_PROGRAM_ID?cluster=devnet)), built from \`$GITHUB_SHA\` with only the declared address changed"
+            echo "- Upgrade authority: \`$DEPLOYER\`"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$RUNNER_TEMP/demo-transactions.json" ]; then
+            node -e '
+              const d = require(process.argv[1]);
+              const lines = ["| # | Step | Transaction |", "| --- | --- | --- |"];
+              d.steps.forEach((s, i) => lines.push(`| ${i + 1} | ${s.step} | [${s.signature.slice(0, 8)}…](${s.explorer}) |`));
+              lines.push("", "League pool balances after the demo: " + JSON.stringify(d.leagueBalancesAfter));
+              console.log(lines.join("\n"));
+            ' "$RUNNER_TEMP/demo-transactions.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the transactions, program and IDL
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: devnet-demo-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/demo-transactions.json
+            target/deploy/bracket_oracle.so
+            target/idl/bracket_oracle.json
+          if-no-files-found: warn
+
+      - name: Remove the keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/demo-keys" "$HOME/.config/solana" target/deploy/*-keypair.json
