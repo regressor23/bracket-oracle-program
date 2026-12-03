@@ -390,7 +390,7 @@ fails if the hash on chain differs.
 
 ```bash
 # Rebuild and hash locally (needs Docker)
-solana-verify build --library-name bracket_oracle
+solana-verify build --library-name bracket_oracle --arch v3
 solana-verify get-executable-hash target/deploy/bracket_oracle.so
 
 # Hash of the program on chain
@@ -398,8 +398,10 @@ solana-verify get-program-hash -u devnet 8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaA
 
 # Both at once, from this repository at a commit
 solana-verify verify-from-repo -u devnet --program-id 8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv \
-  https://github.com/regressor23/bracket-oracle-program --commit-hash <commit> --library-name bracket_oracle
+  https://github.com/regressor23/bracket-oracle-program --commit-hash <commit> --library-name bracket_oracle \
+  --arch v3
 ```
 
-The verifiable build targets SBPF v0 (the default of `cargo build-sbf`); `anchor build` targets
-SBPF v3 and gives other bytes, so only the verifiable build is deployed.
+The verifiable build targets SBPF v3, as devnet requires since SIMD-0500 (ADR 0014); `anchor build`
+targets v3 too but gives other bytes, so only the verifiable build is deployed. Trident's fuzzer
+runs a v0 build of the same commit, the only version its runtime loads.
