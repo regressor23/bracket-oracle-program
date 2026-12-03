@@ -186,6 +186,9 @@ Singapore (CS2) runs 2–13 December.
 
 Demo video (0:51): https://www.youtube.com/watch?v=z-4wjiEtwRQ
 
+Technical walkthrough (2:00): https://youtu.be/nahetthvXNg — the pool program's devnet run, one
+settle transaction up close, and the seal check on the live round.
+
 **Sealed so far**
 
 | Round                                      | Contest                                | Entries | Transaction                                                                                                                                         |
