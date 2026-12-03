@@ -1,7 +1,47 @@
-# Bracket Oracle — program, engine and verifier
+# Bracket Oracle
 
-[Bracket Oracle](https://x.com/BracketOracle) runs bracket predictions for tier-1 Dota 2, CS2 and
-LoL tournaments, with free pools and USDC pools on Solana.
+**Call a whole CS2, Dota 2 or LoL bracket before the first match, and prove you did.** Every bracket
+is signed by the player's Solana wallet and sealed on Solana at lock. Prize pools in USDC will be
+held by the open-source Anchor program in this repository, not by us.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/regressor23/bracket-oracle-media/main/demo/bracket-oracle-demo.gif" width="260" alt="Filling the playoff bracket of a CS2 Major on a phone: quarterfinals, semifinals, the final and its exact score">
+</p>
+
+## Why it exists
+
+Fans already call whole tournament brackets: in group chats, screenshots and spreadsheets. Once
+friends put something at stake, two things break. Nobody can prove when a bracket was made, or that
+it wasn't edited after the first match. And someone has to hold the prize pot while everyone else
+trusts them.
+
+## How it works for a player
+
+1. Pick a round: the group stage is one round, the playoffs another. A round takes about two
+   minutes on a phone.
+2. Save the bracket. Your wallet signs it: free, no transaction. Sign-in with email or Google comes
+   with an embedded wallet.
+3. Five minutes before the first match the round locks. Every bracket goes into one merkle root
+   written to Solana, and a card under the round checks, in your own browser, that yours is in it.
+4. Points update on a live leaderboard as each series is confirmed.
+5. Next, USDC pools: entry fees sit in a vault owned by the program, winners claim with a merkle
+   proof, and if we miss a deadline anyone can cancel the pool so every player takes their entry
+   back.
+
+Live now: a free test on the CS2 Major in Singapore, 2–13 December 2026, at
+https://bracket-oracleweb-staging.up.railway.app.
+
+## Who it's for
+
+Fans of tier-1 esports, and the streamers who run leagues for their chats. These events draw
+millions of live viewers: more than 2.75 million at the peak of the IEM Cologne Major 2026
+([CGMagazine](https://www.cgmagonline.com/?p=1181892)), about 1.8 million at The International 2026
+([Esports Charts, via Esports.ru](https://esports.ru/dota-2/news/ti2026-zanyal-top7-po-zritelyam/)).
+Co-streamers carried about half of the watch time of The International 2025
+([Vox Booster](https://voxbooster.com/blog/dota-2-statistics-2026)), so a streamer's league is the
+way in.
+
+## This repository
 
 This repository is public on purpose: everything needed to check a pool's result without trusting
 us lives here.
@@ -26,8 +66,7 @@ us lives here.
 Status: stage 3 in progress since 2 December 2026. All fourteen instructions are in place, fuzzed
 and built verifiably, and three independent reviews have read the program; their findings and the
 fixes are in [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). The devnet run
-follows. Devnet still runs the
-stage 0 skeleton until the stage 3 program is complete. The full reference — accounts, every
+follows; until then devnet still runs the stage 0 skeleton. The full reference — accounts, every
 check and error, invariants — is in [docs/program.md](docs/program.md).
 
 ## The program so far
