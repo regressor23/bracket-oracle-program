@@ -1,7 +1,9 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    // The demo runs under node --experimental-strip-types, which needs .ts in relative imports.
+    "allowImportingTsExtensions": true
   },
   "include": ["*.ts", "support/*.ts", "demo/*.ts"]
 }

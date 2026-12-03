@@ -19,11 +19,11 @@ import {
   Connection,
   Keypair,
   PublicKey,
-  sendAndConfirmTransaction,
   SystemProgram,
   Transaction,
   TransactionInstruction,
 } from '@solana/web3.js';
+import { sendSigned, withRetry } from './send.ts';
 
 // @anchor-lang/core is CommonJS: Node gives its exports to ESM only as the default export.
 const { AnchorProvider, BN, Program } = anchor;
@@ -31,6 +31,8 @@ const { AnchorProvider, BN, Program } = anchor;
 const RPC = process.env.DEVNET_RPC ?? 'https://api.devnet.solana.com';
 const CLUSTER = process.env.EXPLORER_CLUSTER ?? 'devnet';
 const OUT = process.env.DEMO_OUT ?? 'demo-transactions.json';
+// A pause between transactions; the public devnet RPC answers 429 when pushed.
+const PAUSE_MS = Number(process.env.DEMO_PAUSE_MS ?? 500);
 const TOKEN = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 const ATA_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 const LOADER_V3 = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
@@ -104,17 +106,33 @@ interface Step {
 const steps: Step[] = [];
 
 async function send(step: string, instructions: TransactionInstruction[], signers: Keypair[]) {
-  const transaction = new Transaction().add(...instructions);
   const unique = [...new Map(signers.map((s) => [s.publicKey.toBase58(), s])).values()];
   try {
-    const signature = await sendAndConfirmTransaction(connection, transaction, unique, {
-      commitment: 'confirmed',
-      maxRetries: 5,
-    });
-    const explorer = `https://explorer.solana.com/tx/${signature}?cluster=${CLUSTER}`;
-    steps.push({ step, signature, explorer });
-    console.log(`✓ ${step}\n  ${explorer}`);
-    return signature;
+    // Signed once per blockhash; sendSigned resends the same bytes, so a step never runs twice.
+    // Only a blockhash that expired before the transaction landed gets a fresh one.
+    for (let attempt = 1; ; attempt++) {
+      const { blockhash, lastValidBlockHeight } = await withRetry(() =>
+        connection.getLatestBlockhash('confirmed'),
+      );
+      const transaction = new Transaction({
+        feePayer: unique[0]!.publicKey,
+        blockhash,
+        lastValidBlockHeight,
+      }).add(...instructions);
+      transaction.sign(...unique);
+      const signature = anchor.utils.bytes.bs58.encode(transaction.signature!);
+      try {
+        await sendSigned(connection, transaction.serialize(), signature, { lastValidBlockHeight });
+      } catch (error) {
+        if (attempt < 3 && /expired before it landed/.test((error as Error).message)) continue;
+        throw error;
+      }
+      const explorer = `https://explorer.solana.com/tx/${signature}?cluster=${CLUSTER}`;
+      steps.push({ step, signature, explorer });
+      console.log(`✓ ${step}\n  ${explorer}`);
+      await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+      return signature;
+    }
   } catch (error) {
     const logs = (error as { logs?: string[] }).logs;
     console.error(`✗ ${step}`);
@@ -123,7 +141,8 @@ async function send(step: string, instructions: TransactionInstruction[], signer
   }
 }
 
-const exists = async (at: PublicKey) => (await connection.getAccountInfo(at)) !== null;
+const exists = async (at: PublicKey) =>
+  (await withRetry(() => connection.getAccountInfo(at))) !== null;
 
 // SPL Token instructions, built by hand to avoid another dependency.
 function initializeMint2(mint: PublicKey, authority: PublicKey, decimals: number) {
@@ -162,7 +181,7 @@ function mintTo(mint: PublicKey, to: PublicKey, authority: PublicKey, amount: bi
   });
 }
 async function tokenBalance(at: PublicKey): Promise<bigint> {
-  const info = await connection.getTokenAccountBalance(at);
+  const info = await withRetry(() => connection.getTokenAccountBalance(at));
   return BigInt(info.value.amount);
 }
 
@@ -179,7 +198,7 @@ const feePayer = deployer; // the platform's fee payer: players need no SOL
 async function fund(wallets: Keypair[]) {
   const transfers: TransactionInstruction[] = [];
   for (const wallet of wallets) {
-    const balance = await connection.getBalance(wallet.publicKey);
+    const balance = await withRetry(() => connection.getBalance(wallet.publicKey));
     if (balance < 5_000_000) {
       transfers.push(
         SystemProgram.transfer({
@@ -205,7 +224,7 @@ async function setUp() {
         SystemProgram.createAccount({
           fromPubkey: deployer.publicKey,
           newAccountPubkey: mint.publicKey,
-          lamports: await connection.getMinimumBalanceForRentExemption(space),
+          lamports: await withRetry(() => connection.getMinimumBalanceForRentExemption(space)),
           space,
           programId: TOKEN,
         }),
