@@ -3,9 +3,10 @@ members = ["programs/*"]
 resolver = "2"
 
 # Agave version of the verifiable build image: solana-verify picks the Docker image by it,
-# because the program does not depend on solana-program. Keep it equal to AGAVE_VERSION in CI.
+# because the program does not depend on solana-program. Keep it equal to VERIFY_IMAGE in CI.
+# 4.3.0 is the first image that builds SBPF v3 with platform-tools v1.57 (ADR 0014).
 [workspace.metadata.cli]
-solana = "4.1.2"
+solana = "4.3.0"
 
 [profile.release]
 overflow-checks = true

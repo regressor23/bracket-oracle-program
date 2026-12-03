@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      AGAVE_VERSION: v4.1.2
+      AGAVE_VERSION: v4.3.2
       ANCHOR_VERSION: 1.2.1
       CLUSTER_URL: https://api.devnet.solana.com
     steps:
@@ -111,13 +111,13 @@ jobs:
           echo "Demo program: $demo"
 
       # Same source as this commit; only the declared address changes, in the runner's checkout.
-      # Devnet accepts new deploys only as SBPF v3: SIMD-0500 turned off deploys of v0, v1 and
-      # v2 there. The tests, the fuzzing and the verifiable build still use v0 (cargo-build-sbf's
-      # default); the demo runs the same source built for v3.
+      # Devnet accepts new deploys only as SBPF v3 (SIMD-0500, ADR 0014): the same platform-tools
+      # and architecture as the verifiable build and anchor build.
       - name: Build the program for the demo address
         run: |
           sed -i "s/$STAGE3_ID/$DEMO_PROGRAM_ID/" programs/bracket_oracle/src/lib.rs Anchor.toml
-          (cd programs/bracket_oracle && cargo-build-sbf --arch v3)
+          (cd programs/bracket_oracle && cargo-build-sbf --tools-version v1.57 --arch v3)
+          python3 scripts/sbpf-version.py target/deploy/bracket_oracle.so 3
           mkdir -p target/idl
           anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
           grep -q "\"address\": \"$DEMO_PROGRAM_ID\"" target/idl/bracket_oracle.json

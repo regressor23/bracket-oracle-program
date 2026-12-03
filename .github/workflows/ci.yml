@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      AGAVE_VERSION: v4.1.2
+      AGAVE_VERSION: v4.3.2
       ANCHOR_VERSION: 1.2.1
     steps:
       - uses: actions/checkout@v5
@@ -78,8 +78,11 @@ jobs:
       - name: Install Anchor CLI
         run: npm install -g @anchor-lang/cli@${ANCHOR_VERSION}
       - run: solana --version && anchor --version
+      # Anchor 1.2 builds SBPF v3 with platform-tools v1.57 by default, as the verifiable build.
       - name: Build program
-        run: anchor build
+        run: |
+          anchor build
+          python3 scripts/sbpf-version.py target/deploy/bracket_oracle.so 3
       - run: pnpm install --frozen-lockfile
       # The anchoring test imports @bracket-oracle/anchor and runs the verify CLI from dist.
       - run: pnpm build
@@ -106,7 +109,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      AGAVE_VERSION: v4.1.2
+      AGAVE_VERSION: v4.3.2
       ANCHOR_VERSION: 1.2.1
       RPC: http://127.0.0.1:8899
     steps:
@@ -146,7 +149,8 @@ jobs:
         run: |
           stage3=$(sed -n 's/^declare_id!("\(.*\)");$/\1/p' programs/bracket_oracle/src/lib.rs)
           sed -i "s/$stage3/$PROGRAM_ID/" programs/bracket_oracle/src/lib.rs Anchor.toml
-          (cd programs/bracket_oracle && cargo-build-sbf --arch v3)
+          (cd programs/bracket_oracle && cargo-build-sbf --tools-version v1.57 --arch v3)
+          python3 scripts/sbpf-version.py target/deploy/bracket_oracle.so 3
           mkdir -p target/idl
           anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
           grep -q "\"address\": \"$PROGRAM_ID\"" target/idl/bracket_oracle.json
@@ -192,7 +196,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      AGAVE_VERSION: v4.1.2
+      # The Solana Foundation's build image; solana-verify picks it by the pin in Cargo.toml.
+      VERIFY_IMAGE: 4.3.0
       SOLANA_VERIFY_VERSION: 0.5.2
     steps:
       - uses: actions/checkout@v5
@@ -200,8 +205,8 @@ jobs:
       - name: Check the build image version
         run: |
           pinned=$(sed -n '/^\[workspace.metadata.cli\]/,/^\[/s/^solana = "\(.*\)"$/\1/p' Cargo.toml)
-          if [ "v$pinned" != "$AGAVE_VERSION" ]; then
-            echo "::error::Cargo.toml pins the build image to Agave $pinned, CI uses $AGAVE_VERSION"
+          if [ "$pinned" != "$VERIFY_IMAGE" ]; then
+            echo "::error::Cargo.toml pins the build image to Agave $pinned, CI expects $VERIFY_IMAGE"
             exit 1
           fi
       - name: Cache solana-verify
@@ -214,22 +219,24 @@ jobs:
         if: steps.solana-verify.outputs.cache-hit != 'true'
         run: cargo install solana-verify --version "$SOLANA_VERIFY_VERSION" --locked
       # Builds in the Solana Foundation's pinned Docker image, so anyone gets the same bytes.
+      # SBPF v3: devnet refuses deploys and upgrades of v0–v2 programs (SIMD-0500, ADR 0014).
       - name: Build the program verifiably
-        run: solana-verify build --library-name bracket_oracle
+        run: solana-verify build --library-name bracket_oracle --arch v3
       - name: Hash
         run: |
           # The Docker build leaves target/ owned by root, so the outputs go to a fresh folder.
           mkdir -p verifiable
           cp target/deploy/bracket_oracle.so verifiable/
+          python3 scripts/sbpf-version.py verifiable/bracket_oracle.so 3
           hash=$(solana-verify get-executable-hash verifiable/bracket_oracle.so)
-          sbpf=$(python3 -c "d=open('verifiable/bracket_oracle.so','rb').read(); print(int.from_bytes(d[48:52], 'little'))")
+          sbpf=3
           echo "$hash" > verifiable/bracket_oracle.hash
           {
             echo "### Verifiable build"
             echo
             echo "- Executable hash: \`$hash\`"
             echo "- SBPF version: $sbpf"
-            echo "- Image: Agave $AGAVE_VERSION, solana-verify $SOLANA_VERIFY_VERSION"
+            echo "- Image: Agave $VERIFY_IMAGE, solana-verify $SOLANA_VERIFY_VERSION, \`--arch v3\`"
             echo "- Commit: \`$GITHUB_SHA\`"
           } >> "$GITHUB_STEP_SUMMARY"
           echo "Executable hash: $hash (SBPF v$sbpf)"
@@ -242,9 +249,113 @@ jobs:
             verifiable/bracket_oracle.hash
           if-no-files-found: error
 
+  verified-tests:
+    # The bytes a deploy ships: the verifiable SBPF v3 build, run through the same tests as the
+    # anchor build (ADR 0014).
+    name: Tests on the verifiable build (SBPF v3)
+    needs: verifiable
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AGAVE_VERSION: v4.3.2
+      ANCHOR_VERSION: 1.2.1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache Solana toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-${{ env.AGAVE_VERSION }}
+      - name: Install Agave (Solana CLI)
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/solana" ]; then
+            sh -c "$(curl -sSfL https://release.anza.xyz/${AGAVE_VERSION}/install)"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Anchor CLI
+        run: npm install -g @anchor-lang/cli@${ANCHOR_VERSION}
+      - uses: actions/download-artifact@v4
+        with:
+          name: bracket-oracle-program-verifiable
+          path: verifiable
+      - name: Put the verifiable build in place
+        run: |
+          mkdir -p target/deploy target/idl
+          cp verifiable/bracket_oracle.so target/deploy/
+          python3 scripts/sbpf-version.py target/deploy/bracket_oracle.so 3
+          solana-keygen new --no-bip39-passphrase --silent --outfile target/deploy/bracket_oracle-keypair.json
+          anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Test the program on a local validator
+        run: |
+          solana-keygen new --no-bip39-passphrase --silent --outfile "$RUNNER_TEMP/test-wallet.json"
+          anchor test --skip-build --validator legacy --provider.wallet "$RUNNER_TEMP/test-wallet.json"
+
+  v0:
+    # Trident's runtime loads only SBPF v0. This job builds v0 from the same commit with the same
+    # platform-tools, runs the LiteSVM suite on it (so v0 and v3 cannot drift apart unnoticed) and
+    # hands it to the fuzzer.
+    name: SBPF v0 build for the fuzzer
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AGAVE_VERSION: v4.3.2
+      ANCHOR_VERSION: 1.2.1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache Solana toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-${{ env.AGAVE_VERSION }}
+      - name: Install Agave (Solana CLI)
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/solana" ]; then
+            sh -c "$(curl -sSfL https://release.anza.xyz/${AGAVE_VERSION}/install)"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Anchor CLI
+        run: npm install -g @anchor-lang/cli@${ANCHOR_VERSION}
+      - name: Build as SBPF v0
+        run: |
+          (cd programs/bracket_oracle && cargo-build-sbf --tools-version v1.57 --arch v0)
+          python3 scripts/sbpf-version.py target/deploy/bracket_oracle.so 0
+          mkdir -p target/idl
+          anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: LiteSVM suite on the v0 build
+        working-directory: tests
+        run: pnpm exec vitest run litesvm
+      - name: Upload the v0 build
+        uses: actions/upload-artifact@v4
+        with:
+          name: bracket-oracle-program-v0
+          path: target/deploy/bracket_oracle.so
+          if-no-files-found: error
+
   fuzz:
     name: Fuzz (Trident)
-    needs: verifiable
+    needs: v0
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -264,14 +375,14 @@ jobs:
       - name: Install Trident CLI
         if: steps.trident-cli.outputs.cache-hit != 'true'
         run: cargo install trident-cli --version "$TRIDENT_VERSION" --locked
-      # The verifiable build: the very binary a deploy would ship. It is SBPF v0, the only
-      # version TridentSVM (Agave 2.3) loads; anchor build targets SBPF v3.
+      # TridentSVM (Agave 2.3) loads only SBPF v0, so the fuzzer gets a v0 build of this commit;
+      # the LiteSVM suite runs on that build and on the deployed v3 build alike (ADR 0014).
       - uses: actions/download-artifact@v4
         with:
-          name: bracket-oracle-program-verifiable
+          name: bracket-oracle-program-v0
           path: target/deploy
       - name: Check the binary is SBPF v0
-        run: python3 -c "d=open('target/deploy/bracket_oracle.so','rb').read(); v=int.from_bytes(d[48:52],'little'); print('SBPF version', v); assert v == 0"
+        run: python3 scripts/sbpf-version.py target/deploy/bracket_oracle.so 0
       - name: Fuzz every instruction against the invariants of the stage 3 spec
         working-directory: trident-tests
         env:

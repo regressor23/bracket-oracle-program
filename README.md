@@ -65,8 +65,10 @@ us lives here.
 
 Status: stage 3 in progress since 2 December 2026. All fourteen instructions are in place, fuzzed
 and built verifiably, and three independent reviews have read the program; their findings and the
-fixes are in [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). A full pool cycle ran on a separate devnet address on 3 December ([below](#the-pool-program-on-devnet-3-december)); the stage 3 address still runs the stage 0 skeleton until the stage 3 deploy. The full reference — accounts, every
-check and error, invariants — is in [docs/program.md](docs/program.md).
+fixes are in [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). A full pool cycle
+ran on a separate devnet address on 3 December ([below](#the-pool-program-on-devnet-3-december));
+the stage 3 address still runs the stage 0 skeleton until the stage 3 deploy. The full reference —
+accounts, every check and error, invariants — is in [docs/program.md](docs/program.md).
 
 ## The program so far
 
@@ -167,9 +169,9 @@ node packages/verify/dist/cli.js seal receipt.json   # reads the transaction fro
   - `memoTexts` — reads memo fields from RPC answers.
 - `bracket-oracle-verify seal` (this repository) — checks a receipt end to end and reads the anchor
   from the chain rather than taking the platform's word for it.
-- The USDC pool program (this repository, 2–3 December): the 14 instructions above, 92 LiteSVM
-  tests, Trident fuzzing, three independent reviews ([docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md)),
-  and the devnet demo below.
+- The USDC pool program (this repository, 2–3 December): the 14 instructions above, 92 tests (89 in
+  LiteSVM, 3 on a local validator), Trident fuzzing, three independent reviews
+  ([docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md)), and the devnet demo below.
 - In the private app (Next.js, Fastify, BullMQ):
   - a worker job anchors every round at lock, plus a sweep every 10 minutes;
   - the API serves a locked round's seal with the signed-in player's proofs;
@@ -209,10 +211,9 @@ on devnet; the payouts moved exactly $12, $6, $0.60 and $1.40.
 
 Program: `jLhs97dwRP2t3z7xiftmzrfD989sXWdQCtMbwUAY2A9`
 ([Solana Explorer](https://explorer.solana.com/address/jLhs97dwRP2t3z7xiftmzrfD989sXWdQCtMbwUAY2A9?cluster=devnet)).
-The stage 3 address is untouched. Devnet now accepts new deploys only as SBPF v3 (SIMD-0500), so
-the demo builds the same source with `cargo-build-sbf --arch v3`; the tests, fuzzing and the
-verifiable build still use v0. CI repeats the same path on a local validator on every change
-(`tests/demo/devnet-demo.ts`).
+The stage 3 address is untouched. Devnet accepts new deploys only as SBPF v3 (SIMD-0500), so the
+demo builds the program as v3; since ADR 0014 so does every build that goes on chain. CI repeats the
+same path on a local validator on every change (`tests/demo/devnet-demo.ts`).
 
 <details>
 <summary>All 26 transactions</summary>
@@ -296,9 +297,9 @@ Major template), locked on 27 November 2026. Both transactions are signed by the
 ```bash
 pnpm install && pnpm test && pnpm build   # engine and verify CLI (Node.js 22)
 cargo test                                # program logic on the host
-anchor build                              # SBF build (Agave CLI + Anchor 1.2.1)
+anchor build                              # SBPF v3 build (Agave CLI 4.3 + Anchor 1.2.1)
 anchor test --skip-build --validator legacy   # LiteSVM and local-validator tests in tests/
-cd trident-tests && trident fuzz run fuzz_pools   # Trident 0.12, after cargo build-sbf (SBPF v0)
+cd trident-tests && trident fuzz run fuzz_pools   # Trident 0.12, after cargo build-sbf --arch v0
 ```
 
 ### Fuzzing
@@ -309,24 +310,28 @@ what the rules allow and that the eight invariants of the stage 3 spec hold: the
 entered minus what left, statuses only move forward, payouts plus rake equal the entries, voided
 pools take no rake and refund each entry once, one claim per wallet for exactly its leaf, the open
 limit is reserved and respected, and no token appears or vanishes. Payout roots and the rake are
-recomputed there on their own, without the program's code. CI runs 2,000 iterations of 300 steps
-on every change; locally, `FUZZ_ITERATIONS` and `FUZZ_FLOWS` set the size. In CI the fuzzer runs
-the verifiable build — the very bytes a deploy ships (SBPF v0, which Trident's runtime loads;
-`anchor build` targets SBPF v3).
+recomputed there on their own, without the program's code. CI runs 2,000 iterations of 300 steps on
+every change; locally, `FUZZ_ITERATIONS` and `FUZZ_FLOWS` set the size. Trident's runtime loads only
+SBPF v0, while everything that goes on chain is v3 (ADR 0014), so the fuzzer runs a v0 build of the
+same commit with the same platform-tools. CI runs the LiteSVM suite on that v0 build and on the
+deployed v3 build alike, so the two cannot drift apart unnoticed. The fuzzer moves to the v3 build
+once a stable Trident loads it.
 
 ### Verifiable build
 
 The program that goes on chain is built with
 [solana-verify](https://github.com/solana-foundation/solana-verifiable-build) in the Solana
-Foundation's Docker image for Agave 4.1.2 (pinned in `Cargo.toml`), so the same commit always gives
-the same bytes. CI builds it on every change and prints its executable hash in the job summary; the
-devnet deploy ships exactly that build and fails if the hash on chain differs.
+Foundation's Docker image for Agave 4.3.0 (pinned in `Cargo.toml`) as SBPF v3, so the same commit
+always gives the same bytes. CI builds it on every change, prints its executable hash in the job
+summary and runs the whole test suite on exactly those bytes; the devnet deploy ships that build and
+fails if the hash on chain differs.
 
 ```bash
-solana-verify build --library-name bracket_oracle             # needs Docker
+solana-verify build --library-name bracket_oracle --arch v3   # needs Docker
 solana-verify get-executable-hash target/deploy/bracket_oracle.so
 solana-verify verify-from-repo -u devnet --program-id 8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv \
-  https://github.com/regressor23/bracket-oracle-program --commit-hash <commit> --library-name bracket_oracle
+  https://github.com/regressor23/bracket-oracle-program --commit-hash <commit> --library-name bracket_oracle \
+  --arch v3
 ```
 
 | Cluster | Program                                        | Build                                             | Executable hash |
@@ -363,8 +368,9 @@ Program address: `8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv`
 Deploys run only from `main`, through the manual **Deploy to devnet** workflow (Actions → Deploy to
 devnet → Run workflow). It builds the program, checks that the program keypair matches
 `declare_id!`, checks the deployer balance and deploys; the first run creates the program, later
-runs upgrade it. Devnet now refuses new deploys of SBPF v0, v1 and v2 programs (SIMD-0500), and
-this workflow builds v0: moving the stage 3 build to v3 comes first, through an ADR. The workflow
+runs upgrade it. Devnet refuses new deploys and upgrades of SBPF v0, v1 and v2 programs
+(SIMD-0500), so the workflow ships the verifiable SBPF v3 build; the upgrade extends the program
+data account of the stage 0 skeleton (SBPF v0, 111,101 bytes) to the new size. The workflow
 reads two repository secrets that never enter this repository:
 
 | Secret                    | What                                                        |

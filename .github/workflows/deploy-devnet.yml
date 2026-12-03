@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      AGAVE_VERSION: v4.1.2
+      AGAVE_VERSION: v4.3.2
       ANCHOR_VERSION: 1.2.1
       SOLANA_VERIFY_VERSION: 0.5.2
       CLUSTER_URL: https://api.devnet.solana.com
@@ -115,12 +115,14 @@ jobs:
 
       # The verifiable build (Docker image pinned in Cargo.toml), so anyone can rebuild the
       # deployed bytes from this commit; anchor build or cargo build-sbf give other bytes.
+      # SBPF v3: devnet refuses deploys and upgrades of v0–v2 programs (SIMD-0500, ADR 0014).
       - name: Build program
         run: |
           # The IDL first: the Docker build may leave target/ owned by root.
           mkdir -p target/idl
           anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
-          solana-verify build --library-name bracket_oracle
+          solana-verify build --library-name bracket_oracle --arch v3
+          python3 scripts/sbpf-version.py target/deploy/bracket_oracle.so 3
           # The build must not rewrite the declared program id.
           git diff --exit-code -- programs Anchor.toml
           hash=$(solana-verify get-executable-hash target/deploy/bracket_oracle.so)
@@ -132,14 +134,15 @@ jobs:
           size=$(stat -c %s target/deploy/bracket_oracle.so)
           rent() { solana rent "$1" --lamports | grep -o '[0-9]\+' | head -n 1; }
           sol() { awk -v lamports="$1" 'BEGIN { printf "%.3f", lamports / 1e9 }'; }
-          # The deploy writes the binary into a temporary buffer account (refunded afterwards);
-          # a first deploy also funds the program data account (37 and 45 bytes of headers).
-          needed=$(rent $((size + 37)))
+          # The deploy writes the binary into a temporary buffer account (refunded afterwards)
+          # and funds the program data account (37 and 45 bytes of headers). An upgrade extends
+          # that account when the new binary is larger (the stage 0 skeleton is 111,101 bytes);
+          # counting its whole rent is an upper bound either way.
+          needed=$(( $(rent $((size + 37))) + $(rent $((size + 45))) ))
           if solana program show "$PROGRAM_ID" > /dev/null 2>&1; then
             echo "The program exists: this run upgrades it."
           else
             echo "The program is not on devnet yet: this run makes the first deploy."
-            needed=$((needed + $(rent $((size + 45)))))
           fi
           needed=$((needed + 20000000)) # transaction fees
           balance=$(solana balance --lamports | grep -o '[0-9]\+' | head -n 1)
@@ -158,8 +161,12 @@ jobs:
           if [ "$USE_RPC" = "true" ]; then
             extra+=(--use-rpc)
           fi
+          # A buffer key made here, silently: when the CLI makes its own, it prints the key's
+          # seed phrase to the log on failure.
+          solana-keygen new --no-bip39-passphrase --silent --force --outfile "$KEYS_DIR/buffer.json" > /dev/null
           solana program deploy target/deploy/bracket_oracle.so \
             --program-id "$KEYS_DIR/program.json" \
+            --buffer "$KEYS_DIR/buffer.json" \
             --upgrade-authority "$KEYS_DIR/deployer.json" \
             --max-sign-attempts 50 \
             "${extra[@]}"
@@ -191,7 +198,7 @@ jobs:
             echo "Anyone can rebuild and compare:"
             echo
             echo "\`\`\`"
-            echo "solana-verify verify-from-repo -u devnet --program-id $PROGRAM_ID https://github.com/$GITHUB_REPOSITORY --commit-hash $GITHUB_SHA --library-name bracket_oracle"
+            echo "solana-verify verify-from-repo -u devnet --program-id $PROGRAM_ID https://github.com/$GITHUB_REPOSITORY --commit-hash $GITHUB_SHA --library-name bracket_oracle --arch v3"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
