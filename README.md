@@ -65,8 +65,7 @@ us lives here.
 
 Status: stage 3 in progress since 2 December 2026. All fourteen instructions are in place, fuzzed
 and built verifiably, and three independent reviews have read the program; their findings and the
-fixes are in [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). The devnet run
-follows; until then devnet still runs the stage 0 skeleton. The full reference — accounts, every
+fixes are in [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). A full pool cycle ran on a separate devnet address on 3 December ([below](#the-pool-program-on-devnet-3-december)); the stage 3 address still runs the stage 0 skeleton until the stage 3 deploy. The full reference — accounts, every
 check and error, invariants — is in [docs/program.md](docs/program.md).
 
 ## The program so far
@@ -168,6 +167,9 @@ node packages/verify/dist/cli.js seal receipt.json   # reads the transaction fro
   - `memoTexts` — reads memo fields from RPC answers.
 - `bracket-oracle-verify seal` (this repository) — checks a receipt end to end and reads the anchor
   from the chain rather than taking the platform's word for it.
+- The USDC pool program (this repository, 2–3 December): the 14 instructions above, 92 LiteSVM
+  tests, Trident fuzzing, three independent reviews ([docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md)),
+  and the devnet demo below.
 - In the private app (Next.js, Fastify, BullMQ):
   - a worker job anchors every round at lock, plus a sweep every 10 minutes;
   - the API serves a locked round's seal with the signed-in player's proofs;
@@ -193,6 +195,55 @@ Demo video (0:51): https://www.youtube.com/watch?v=z-4wjiEtwRQ
 The Groups round locked on 2 December at 03:55 UTC. The worker anchored its root at 12:03 UTC, a
 minute after its devnet key was configured; it signs as
 `Arwt5nahPffeybxsMFHVr4DcshNoXPuS42PjhAmpfAXx`. From the next round on it anchors right at lock.
+
+### The pool program on devnet, 3 December
+
+The **Devnet demo** workflow deployed this repository's program to a separate devnet address with
+test keys and a test USDC mint, and ran two pools end to end: a league pool (4 entries of $5, lock,
+settlement by payouts root, two claims with merkle proofs, the creator's share, the treasury's rake,
+rent back, close) and a pool short of players (void and refunds). All 26 transactions are confirmed
+on devnet; the payouts moved exactly $12, $6, $0.60 and $1.40.
+
+Program: `jLhs97dwRP2t3z7xiftmzrfD989sXWdQCtMbwUAY2A9`
+([Solana Explorer](https://explorer.solana.com/address/jLhs97dwRP2t3z7xiftmzrfD989sXWdQCtMbwUAY2A9?cluster=devnet)).
+The stage 3 address is untouched. Devnet now accepts new deploys only as SBPF v3 (SIMD-0500), so
+the demo builds the same source with `cargo-build-sbf --arch v3`; the tests, fuzzing and the
+verifiable build still use v0. CI repeats the same path on a local validator on every change
+(`tests/demo/devnet-demo.ts`).
+
+<details>
+<summary>All 26 transactions</summary>
+
+| #   | Pool        | Step                                                                      | Transaction                                                                                                                                         |
+| --- | ----------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Set-up      | Fund the demo role keys with fee SOL                                      | [2DtTzb4g…](https://explorer.solana.com/tx/2DtTzb4guXSADvw9qqf7S7pJaBnCRW4tchEZ9XW1WxB7zj9kGKSDZmwRURQFdjG6ngXgyjpRvLQZjEUyjdggRGL7?cluster=devnet) |
+| 2   | Set-up      | Create a test USDC mint (6 decimals)                                      | [5e6CtmX6…](https://explorer.solana.com/tx/5e6CtmX6C6H1HFrMJ21dZe54bFunxyafp4fBGkDKyHg4gEFej4wbEjcQ9uhBeZxDntvDm1r5ZHhsd5UDe6XfMtyg?cluster=devnet) |
+| 3   | Set-up      | initialize_config: roles, test USDC mint, launch limits                   | [5RgfbctK…](https://explorer.solana.com/tx/5RgfbctKPKYS2oSCGnPjPJEaFPx5tikWRpZyxVHUi25QJH2Wrr6zfSFnqpAJjy9Dbf6Za1NNGL1xQjdEb4p2USAK?cluster=devnet) |
+| 4   | Set-up      | Create USDC accounts for the players, the league creator and the treasury | [3QgBgver…](https://explorer.solana.com/tx/3QgBgverwaYqigbowodWNTRzsarewMseyLN7pierfWtCKfSBgkFfdRA57PasqVpDLG7y4Ek6YmnVCqsB4WmRZAEL?cluster=devnet) |
+| 5   | Set-up      | Give each player $100 of test USDC                                        | [2oawUukM…](https://explorer.solana.com/tx/2oawUukMnTh3sXzALGjBj9hvjZKcm2YSEdEn1kQDAV92uNLpfezViCAptkncjhPT5PmGGCiNYGxds4AxQgD1gkAR?cluster=devnet) |
+| 6   | League pool | create_pool by the operator                                               | [FEGsRrJM…](https://explorer.solana.com/tx/FEGsRrJMuzwdSAMdDtRJefTvVNbxWJJyJ3bdH8w7TRf7GD4Kc3KsEEsr1tH2ynCSrFy4bqxBi2YHNVpsPmNmxKD?cluster=devnet)  |
+| 7   | League pool | player 1 enters (signs with the wallet, pays no SOL)                      | [5YsQfTeM…](https://explorer.solana.com/tx/5YsQfTeM8PZrfTQWr7XP2J6sUACW4jEh1322vVZGvD48nopNd3AwjtwtkWtns2CPLbdj3x3WDxFsnkCbeVQt6GvF?cluster=devnet) |
+| 8   | League pool | player 2 enters (signs with the wallet, pays no SOL)                      | [fVvuKait…](https://explorer.solana.com/tx/fVvuKaitVQWmpDCabyEd7eNYLbppmhrcYZsn2R8NgmRqNd1iqz5Dw9fLHTXQXYkoCmpWzFt1XZACAqdcvGtGNVE?cluster=devnet)  |
+| 9   | League pool | player 3 enters (signs with the wallet, pays no SOL)                      | [5Rc2918e…](https://explorer.solana.com/tx/5Rc2918eQGzNKjZRLGHs2V8kfoRaC3EYUC9x7YV4YYbc85gSCc19f3LKa6GqK6b2k4sDkSoE7x115wPxKwpEgNL2?cluster=devnet) |
+| 10  | League pool | player 4 enters (signs with the wallet, pays no SOL)                      | [3BGaa134…](https://explorer.solana.com/tx/3BGaa1342qFQvUYrcHuBoTnmAuTCsmDNNqJbboUN5UmHstFSiC2HcT2be6mtaLd9kF5ePhPoStV48S4busZ83JFy?cluster=devnet) |
+| 11  | League pool | lock with the entries root (4 entries, $20)                               | [2BySRmiW…](https://explorer.solana.com/tx/2BySRmiWQL2Ti3G6gh88XfeE9ME88SQY3wiwhE6pobU9XLBciAqRSfWb2LaHNHaxRvpXK9Yn5AFqjej31Cq8DtHe?cluster=devnet) |
+| 12  | League pool | settle by the settler — payouts root, $18 payouts + $2 rake = $20 entries | [4aVkoAic…](https://explorer.solana.com/tx/4aVkoAicVs5DeeaEBFHj1GG6sYRKQNSHwn7gPU2i6waGL5aRDGgLVYkyX3AmNU1UZvFQ7XXxaJAuzUNXJ7Rfbi3R?cluster=devnet) |
+| 13  | League pool | player 1 claims $12.00 with a merkle proof                                | [4YHGhMrP…](https://explorer.solana.com/tx/4YHGhMrPv8WPRffqL7TQG1A1kvKVyuT2Mj1iWppQEKjPWcrwZMK4NxaXnsEK8w87QAmPFMsbsb5wWgkyqfRfhgGD?cluster=devnet) |
+| 14  | League pool | player 2 claims $6.00 with a merkle proof                                 | [pVdEBfft…](https://explorer.solana.com/tx/pVdEBfftRkQ1eakJeF7pnMRzrHEcHipBzerVehMfALiwgLdGUXnjxNXJizok93RPk1UupyGDAVzv6AkoLRjeqvV?cluster=devnet)  |
+| 15  | League pool | claim_creator pays the league creator $0.60                               | [4rGUB52G…](https://explorer.solana.com/tx/4rGUB52G8Ev1LRBFzxwvu7Nhj69mXHw5ayoq1j1vRTnkZzAQcdHHReGe1hBUpCtG6uWYdAT2dMsioryv2HXd3dvY?cluster=devnet) |
+| 16  | League pool | withdraw_fees — the treasury takes its $1.40                              | [61aUuhxP…](https://explorer.solana.com/tx/61aUuhxPkXYpHQJpthFPefdDc2iKT6X1hdCfKvb16JQFAp56bViUTgRAaeXVBoyfPBc6JjLVEZwPJGAQx8BZdsT3?cluster=devnet) |
+| 17  | League pool | reclaim_rent for the 4 entries                                            | [38GcmMZg…](https://explorer.solana.com/tx/38GcmMZg7qwoyxuoN4yfjwH1Fi1W1rV3yKkbWHYg6TvhD95d4ecWSKv18CuKPEUUk8ekbh6VGQ392ziiTMwRQ6x9?cluster=devnet) |
+| 18  | League pool | close the finished pool; the vault's rent goes back                       | [2JXVobmH…](https://explorer.solana.com/tx/2JXVobmHq1MV3rs7CcFGgDJG2yR6Ej1y7PqGrdqwk6HcNEJsWb6y67xBGxjEpyxdBsPn2ujcZKd3oXCPQz3AfQi3?cluster=devnet) |
+| 19  | League pool | reclaim_rent for the 2 claim records                                      | [2eLg5Dyu…](https://explorer.solana.com/tx/2eLg5DyuTUEq4MqoWandrcvEWpAJTT6STTC6uYM9JpM3J2GaGsTzwgLmjnLBCz7ziCk2kUC97V5Ja5pL9BZMSVZu?cluster=devnet) |
+| 20  | Short pool  | create_pool by the operator                                               | [DN8xbK5N…](https://explorer.solana.com/tx/DN8xbK5Nycb9ZvLXxvdJtzqBZyWiDc4NGgfyCjEs1ZpjSvgBrf2Wsg8dS38aquytcMrce9n1kjbzf3Wvy3RUHi4?cluster=devnet)  |
+| 21  | Short pool  | player 3 enters (signs with the wallet, pays no SOL)                      | [3L21V9Pj…](https://explorer.solana.com/tx/3L21V9PjzDuCcdcUuAThY5KgdAsv1gcmxHhyrJ3RLeM9nfYnp7xKbArACRCVi3EuSM2NkjawREucqrJnaSGHxTWM?cluster=devnet) |
+| 22  | Short pool  | player 4 enters (signs with the wallet, pays no SOL)                      | [2HZywLjF…](https://explorer.solana.com/tx/2HZywLjFeFwRSDs9ysdYpS7baZ4ps9AGQ8FYyQrChf1rPf8j9AnmQ4qPjaprNRjiDDuoy4jVWKMMR9aiV1nXp7pn?cluster=devnet) |
+| 23  | Short pool  | void by the settler — the pool can't be played fairly                     | [2VVSrYRg…](https://explorer.solana.com/tx/2VVSrYRgwT8J791AnbvcKNKS1m3SUKGppjfg6wZYpSX23tpjBeaiXuTTYwp9BQRH9Fz9dqQZKUeEpSf81QwnftWH?cluster=devnet) |
+| 24  | Short pool  | refund — player 3 gets the $5 entry back                                  | [4vraBKMZ…](https://explorer.solana.com/tx/4vraBKMZWeY2t4zLodopDvsRWFXmGkdTZYXsnfGbeJ9yAysSAv9x9qgUQLBG5uDmGJp55JqfazB57AuuGaZ1qVuF?cluster=devnet) |
+| 25  | Short pool  | refund — player 4 gets the $5 entry back                                  | [ysiFYjJe…](https://explorer.solana.com/tx/ysiFYjJeLdzsLhctqNVNPrj8eGYC6tqUmHtc6b3GVD3cBSw7D2vC9tGszh23PEzjm64VAtNKTuiUU2eewYkrgbX?cluster=devnet)  |
+| 26  | Short pool  | close the finished pool; the vault's rent goes back                       | [5hXJd9rj…](https://explorer.solana.com/tx/5hXJd9rjGgzN1f5Csh7wXoPUFd3bwGpRwNYkKLhPh1oDf99uptzKAeQt4NAY1sCfhkoQzmihvNJcJMiigwrHrt3a?cluster=devnet) |
+
+</details>
 
 ## Dev3pack Global Hackathon, 27–29 November 2026
 
@@ -309,7 +360,9 @@ Program address: `8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv`
 Deploys run only from `main`, through the manual **Deploy to devnet** workflow (Actions → Deploy to
 devnet → Run workflow). It builds the program, checks that the program keypair matches
 `declare_id!`, checks the deployer balance and deploys; the first run creates the program, later
-runs upgrade it. The workflow reads two repository secrets that never enter this repository:
+runs upgrade it. Devnet now refuses new deploys of SBPF v0, v1 and v2 programs (SIMD-0500), and
+this workflow builds v0: moving the stage 3 build to v3 comes first, through an ADR. The workflow
+reads two repository secrets that never enter this repository:
 
 | Secret                    | What                                                        |
 | ------------------------- | ----------------------------------------------------------- |
