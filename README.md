@@ -191,6 +191,9 @@ Demo video (0:51): https://www.youtube.com/watch?v=z-4wjiEtwRQ
 Technical walkthrough (2:00): https://youtu.be/nahetthvXNg — the pool program's devnet run, one
 settle transaction up close, and the seal check on the live round.
 
+Submission (7 December 2026):
+https://hackathons.solana.com/hackathons/perps-and-prediction-markets/projects/1d67f1b2-8029-4e2e-b54e-4a780fa0d75b
+
 **Sealed so far**
 
 | Round                                      | Contest                                | Entries | Transaction                                                                                                                                         |
