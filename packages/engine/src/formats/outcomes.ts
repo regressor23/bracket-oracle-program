@@ -114,7 +114,22 @@ export interface BracketOutcome {
   issues: OutcomeIssue[];
 }
 
-/** Places for the losers of each eliminating round, from the bracket's shape alone. */
+const thirdPlaceRoundIds = (stage: BracketStage) =>
+  new Set(stage.rounds.filter((r) => r.side === 'third-place').map((r) => r.id));
+
+/**
+ * The slot whose winner is champion: the one in a final round. A third-place decider's winner
+ * goes nowhere either, and a template may list it after the final.
+ */
+export function championSlot(stage: BracketStage): BracketStage['slots'][number] {
+  const finals = new Set(stage.rounds.filter((r) => r.side === 'final').map((r) => r.id));
+  return stage.slots.findLast((slot) => finals.has(slot.round)) ?? stage.slots.at(-1)!;
+}
+
+/**
+ * Places for the losers of each eliminating round, from the bracket's shape alone. A
+ * third-place decider settles places 3 and 4 itself, so the rounds before it start at 5.
+ */
 function eliminationPlaces(stage: BracketStage): Map<string, { from: number; to: number }> {
   const dropsLoser = (slotId: string) =>
     stage.slots.some(
@@ -122,20 +137,23 @@ function eliminationPlaces(stage: BracketStage): Map<string, { from: number; to:
         ('loserOf' in s.top && s.top.loserOf === slotId) ||
         ('loserOf' in s.bottom && s.bottom.loserOf === slotId),
     );
+  const deciders = thirdPlaceRoundIds(stage);
   const lastIndex = new Map<string, number>();
   const count = new Map<string, number>();
   stage.slots.forEach((slot, index) => {
-    if (dropsLoser(slot.id)) return;
+    if (dropsLoser(slot.id) || deciders.has(slot.round)) return;
     lastIndex.set(slot.round, index);
     count.set(slot.round, (count.get(slot.round) ?? 0) + 1);
   });
   const rounds = [...lastIndex.keys()].sort((a, b) => lastIndex.get(b)! - lastIndex.get(a)!);
+  const finalRound = championSlot(stage).round;
   const places = new Map<string, { from: number; to: number }>();
   let next = 2;
   for (const round of rounds) {
     const n = count.get(round)!;
     places.set(round, { from: next, to: next + n - 1 });
     next += n;
+    if (round === finalRound && deciders.size > 0) next += 2;
   }
   return places;
 }
@@ -166,7 +184,7 @@ export function bracketOutcome(stage: BracketStage, results: BracketResults): Br
     if ('winnerOf' in source) return outcomes.get(source.winnerOf)?.winner ?? null;
     return outcomes.get(source.loserOf)?.loser ?? null;
   };
-  const lastSlot = stage.slots.at(-1)!;
+  const finalSlot = championSlot(stage);
 
   for (const slot of stage.slots) {
     const top = teamFrom(slot.top);
@@ -192,7 +210,7 @@ export function bracketOutcome(stage: BracketStage, results: BracketResults): Br
       continue;
     }
     const bestOf = stage.rounds.find((r) => r.id === slot.round)?.bestOf ?? 3;
-    const reset = stage.bracketReset === true && slot.id === lastSlot.id;
+    const reset = stage.bracketReset === true && slot.id === finalSlot.id;
     if (list.length > (reset ? 2 : 1)) {
       issues.push({ at: slot.id, message: `${list.length} series for one slot` });
       continue;
@@ -244,7 +262,7 @@ export function bracketOutcome(stage: BracketStage, results: BracketResults): Br
   }
 
   const slots = [...outcomes.values()];
-  const champion = outcomes.get(lastSlot.id)?.winner ?? null;
+  const champion = outcomes.get(finalSlot.id)?.winner ?? null;
   const places = eliminationPlaces(stage);
   const placements: Placement[] = [];
   if (champion !== null) placements.push({ team: champion, from: 1, to: 1 });
@@ -260,6 +278,13 @@ export function bracketOutcome(stage: BracketStage, results: BracketResults): Br
       if (!dropsLoser) placements.push({ team: slot.loser, ...range });
     }
   }
+  // A decided third-place decider: its winner third, its loser fourth.
+  const deciders = thirdPlaceRoundIds(stage);
+  for (const slot of slots) {
+    if (!deciders.has(slot.round) || slot.winner === null || slot.loser === null) continue;
+    placements.push({ team: slot.winner, from: 3, to: 3 }, { team: slot.loser, from: 4, to: 4 });
+  }
+  placements.sort((a, b) => a.from - b.from);
 
   return {
     slots,

@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DOUBLE_ELIMINATION_8_POINTS, SINGLE_ELIMINATION_8_POINTS } from './brackets.js';
+import {
+  DOUBLE_ELIMINATION_8_POINTS,
+  SINGLE_ELIMINATION_8_POINTS,
+  THIRD_PLACE_POINTS,
+  thirdPlaceRound,
+  withoutThirdPlace,
+} from './brackets.js';
 import { formatJsonSchema } from './json-schema.js';
 import { maxBasePoints, maxExactScoreBonus, pickCount, roundStage } from './points.js';
 import { resolveBracket } from './resolve.js';
@@ -70,7 +76,8 @@ describe('launch templates', () => {
     ['ti', 16, 190, 14, 195, 75],
     ['pgl-wallachia', 16, 180, 14, 195, 75],
     ['blast-slam', 8, 80, 10, 165, 55],
-    ['cs2-major', 16, 180, 7, 120, 40],
+    // cs2-major with its third-place decider; an event without one drops it to 7, 120, 40.
+    ['cs2-major', 16, 180, 8, 130, 45],
     ['lol-worlds', 16, 180, 7, 120, 70],
     ['lol-msi', 0, 0, 14, 195, 140],
   ] as const)('%s: picks and maximum points', (id, gPicks, gMax, bPicks, bMax, bonus) => {
@@ -106,8 +113,24 @@ describe('points follow the approved rules', () => {
   it('single elimination doubles every round up to 40 for the final', () => {
     expect(SINGLE_ELIMINATION_8_POINTS).toEqual({ qf: 10, sf: 20, final: 40 });
     for (const id of ['cs2-major', 'lol-worlds']) {
-      const points = Object.fromEntries(bracketOf(id).rounds.map((r) => [r.id, r.points]));
+      const points = Object.fromEntries(
+        withoutThirdPlace(bracketOf(id)).rounds.map((r) => [r.id, r.points]),
+      );
       expect(points).toEqual(SINGLE_ELIMINATION_8_POINTS);
+    }
+  });
+
+  it('a third-place decider is worth a quarterfinal (founder decision, 12 December 2026)', () => {
+    expect(THIRD_PLACE_POINTS).toBe(SINGLE_ELIMINATION_8_POINTS.qf);
+    expect(thirdPlaceRound(bracketOf('cs2-major'))).toEqual({
+      id: 'third',
+      name: 'Third place',
+      side: 'third-place',
+      bestOf: 3,
+      points: THIRD_PLACE_POINTS,
+    });
+    for (const id of ['ti', 'pgl-wallachia', 'blast-slam', 'lol-worlds', 'lol-msi']) {
+      expect(thirdPlaceRound(bracketOf(id)), id).toBeUndefined();
     }
   });
 

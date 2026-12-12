@@ -17,11 +17,15 @@ export {
   DOUBLE_ELIMINATION_6_POINTS,
   DOUBLE_ELIMINATION_8_POINTS,
   SINGLE_ELIMINATION_8_POINTS,
+  THIRD_PLACE_POINTS,
   doubleElimination6,
   doubleElimination8,
   singleElimination6,
   singleElimination8,
+  thirdPlaceRound,
+  withoutThirdPlace,
   type SingleElimination6Options,
+  type SingleElimination8Options,
 } from './brackets.js';
 export * from './outcomes.js';
 export {

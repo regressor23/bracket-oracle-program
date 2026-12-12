@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { thirdPlaceRound, withoutThirdPlace } from './brackets.js';
 import {
   bracketOutcome,
   gslGroupOutcome,
@@ -113,7 +114,12 @@ describe.each(files)('%s', (file) => {
           break;
         }
         case 'bracket': {
-          const outcome = bracketOutcome(stage!, results as BracketResults);
+          // An event without a third-place decider replays the stage without it, as the import
+          // keeps it (IEM Cologne Major 2026 on the cs2-major template).
+          const played = results as BracketResults;
+          const decider = thirdPlaceRound(stage!);
+          const plays = stage!.slots.some((s) => s.round === decider?.id && s.id in played.series);
+          const outcome = bracketOutcome(plays ? stage! : withoutThirdPlace(stage!), played);
           expect(outcome.issues).toEqual([]);
           expect(outcome.complete).toBe(true);
           const want = expected as {

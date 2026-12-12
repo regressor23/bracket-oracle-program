@@ -109,7 +109,12 @@ export type SlotSource = z.infer<typeof slotSourceSchema>;
 export const bracketRoundSchema = z.strictObject({
   id: slug,
   name: label,
-  side: z.enum(['upper', 'lower', 'final']),
+  side: z
+    .enum(['upper', 'lower', 'final', 'third-place'])
+    .describe(
+      'Where the round sits. "third-place" is a single-elimination decider between the two ' +
+        'semifinal losers; an event that plays none drops it on import (withoutThirdPlace).',
+    ),
   bestOf: bestOfSchema,
   points: points.describe('Points for naming the winner of each series in this round.'),
 });
@@ -139,7 +144,9 @@ export const bracketStageSchema = z.strictObject({
   rounds: z
     .array(bracketRoundSchema)
     .min(1)
-    .describe('Rounds in display order: upper bracket, lower bracket, then the final.'),
+    .describe(
+      'Rounds in display order: upper bracket, lower bracket, a third-place decider, then the final.',
+    ),
   slots: z
     .array(bracketSlotSchema)
     .min(1)

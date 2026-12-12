@@ -179,19 +179,24 @@ export const blastSlam: FormatTemplate = {
 };
 
 /**
+ * Version 3 (12 December 2026): a Bo3 third-place decider between the semifinal losers, played
+ * before the grand final, as at PGL Major Singapore 2026 (the first Major with one; PGL and ESL
+ * tier-1 events play one too). It is worth a quarterfinal, 10 points. An event that plays none
+ * drops it on import.
+ *
  * Version 2 (3 November 2026): every Stage 3 series is Bo3, as at IEM Cologne Major 2026 and PGL
  * Major Singapore 2026. Version 1 had Bo1 for series that neither advance nor eliminate, as at
  * StarLadder Budapest Major 2025; the replay fixture of that Major keeps version 1.
  */
 export const cs2Major: FormatTemplate = {
   id: 'cs2-major',
-  version: 2,
+  version: 3,
   game: 'cs2',
   name: 'CS2 Major',
   reference: {
     event: 'PGL Major Singapore 2026',
     url: 'https://liquipedia.net/counterstrike/PGL/2026/Singapore',
-    checkedOn: '2026-11-03',
+    checkedOn: '2026-12-12',
   },
   stages: [
     {
@@ -219,6 +224,7 @@ export const cs2Major: FormatTemplate = {
         sf: { name: 'Semifinals', bestOf: 3 },
         final: { name: 'Grand final', bestOf: 5 },
       },
+      thirdPlace: { name: 'Third place', bestOf: 3 },
     }),
   ],
   rounds: {

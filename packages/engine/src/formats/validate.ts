@@ -182,7 +182,12 @@ function checkBracket(stage: BracketStage, at: string, issues: FormatIssue[]) {
     if (stage.style === 'single-elimination' && round.side === 'lower') {
       push(`.rounds[${index}].side`, 'a single-elimination bracket has no lower bracket');
     }
+    if (round.side === 'third-place' && stage.style !== 'single-elimination') {
+      push(`.rounds[${index}].side`, 'only a single-elimination bracket has a third-place decider');
+    }
   });
+  const thirdPlaceRounds = stage.rounds.filter((round) => round.side === 'third-place');
+  if (thirdPlaceRounds.length > 1) push('.rounds', 'a bracket has at most one third-place round');
   const sideOf = (roundId: string) =>
     stage.rounds.find((round) => round.id === roundId)?.side ?? 'upper';
 
@@ -212,6 +217,7 @@ function checkBracket(stage: BracketStage, at: string, issues: FormatIssue[]) {
         // Lower-bracket starts are real formats (DreamLeague: third and fourth of the group
         // start in the lower semifinal); nobody starts in the grand final.
         if (ownSide === 'final') push(sourcePath, 'teams cannot start in the final');
+        if (ownSide === 'third-place') push(sourcePath, 'the third-place decider takes two losers');
         continue;
       }
       const from = 'winnerOf' in source ? source.winnerOf : source.loserOf;
@@ -227,11 +233,18 @@ function checkBracket(stage: BracketStage, at: string, issues: FormatIssue[]) {
       if ('winnerOf' in source) {
         winnerUses.set(from, (winnerUses.get(from) ?? 0) + 1);
         const allowed = ownSide === 'final' ? fromSide !== 'final' : fromSide === ownSide;
-        if (!allowed) push(sourcePath, `the ${fromSide} bracket cannot feed the ${ownSide} side`);
+        if (ownSide === 'third-place') push(sourcePath, 'the third-place decider takes two losers');
+        else if (!allowed)
+          push(sourcePath, `the ${fromSide} bracket cannot feed the ${ownSide} side`);
       } else {
         loserUses.set(from, (loserUses.get(from) ?? 0) + 1);
-        if (stage.style === 'single-elimination') {
-          push(sourcePath, 'single elimination never moves a loser on');
+        if (ownSide === 'third-place') {
+          // Checked below, once the slot that decides the champion is known.
+        } else if (stage.style === 'single-elimination') {
+          push(
+            sourcePath,
+            'single elimination never moves a loser on, except to a third-place decider',
+          );
         } else if (fromSide !== 'upper' || ownSide !== 'lower') {
           push(sourcePath, 'only upper-bracket losers move, and only to the lower bracket');
         }
@@ -252,12 +265,41 @@ function checkBracket(stage: BracketStage, at: string, issues: FormatIssue[]) {
     if (times > 1) push('.slots', `the result of ${id} is used ${times} times`);
   }
 
-  const champions = stage.slots.filter((slot) => !winnerUses.has(slot.id));
+  // The decider's winner goes nowhere either, but it does not decide the champion.
+  const isThirdPlace = (slot: { round: string }) => sideOf(slot.round) === 'third-place';
+  const champions = stage.slots.filter((slot) => !winnerUses.has(slot.id) && !isThirdPlace(slot));
   if (champions.length !== 1) {
     push('.slots', `exactly one slot must decide the champion, found ${champions.length}`);
   }
+  const deciders = stage.slots.filter(isThirdPlace);
+  if (thirdPlaceRounds.length > 0 && deciders.length !== 1) {
+    push('.slots', `the third-place round needs exactly one slot, found ${deciders.length}`);
+  }
+  // The decider is played by the two teams that lose the series feeding the final.
+  const championSlot = champions.length === 1 ? champions[0]! : undefined;
+  for (const decider of deciders) {
+    const index = stage.slots.indexOf(decider);
+    const losers = [decider.top, decider.bottom].flatMap((s) =>
+      'loserOf' in s ? [s.loserOf] : [],
+    );
+    const semis =
+      championSlot === undefined
+        ? []
+        : [championSlot.top, championSlot.bottom].flatMap((s) =>
+            'winnerOf' in s ? [s.winnerOf] : [],
+          );
+    const sameSet =
+      losers.length === 2 && semis.length === 2 && losers.every((id) => semis.includes(id));
+    if (!sameSet) {
+      push(
+        `.slots[${index}]`,
+        'the third-place decider takes the losers of the two series that feed the final',
+      );
+    }
+  }
   stage.slots.forEach((slot, index) => {
     const side = sideOf(slot.round);
+    if (side === 'third-place') return;
     const isChampionSlot = !winnerUses.has(slot.id);
     if (isChampionSlot !== (side === 'final')) {
       push(

@@ -1,12 +1,12 @@
 {
   "id": "cs2-major",
-  "version": 2,
+  "version": 3,
   "game": "cs2",
   "name": "CS2 Major",
   "reference": {
     "event": "PGL Major Singapore 2026",
     "url": "https://liquipedia.net/counterstrike/PGL/2026/Singapore",
-    "checkedOn": "2026-11-03"
+    "checkedOn": "2026-12-12"
   },
   "stages": [
     {
@@ -92,6 +92,13 @@
           "points": 20
         },
         {
+          "id": "third",
+          "name": "Third place",
+          "bestOf": 3,
+          "side": "third-place",
+          "points": 10
+        },
+        {
           "id": "final",
           "name": "Grand final",
           "bestOf": 5,
@@ -158,6 +165,16 @@
           },
           "bottom": {
             "winnerOf": "qf-4"
+          }
+        },
+        {
+          "id": "third",
+          "round": "third",
+          "top": {
+            "loserOf": "sf-1"
+          },
+          "bottom": {
+            "loserOf": "sf-2"
           }
         },
         {
