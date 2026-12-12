@@ -21,7 +21,7 @@ polling and confirmation before their outcomes are compared.
 | `blast-slam-8.json`                   | BLAST Slam VIII                | Four GSL groups; 6-team DE                        | GSL places; bracket where positions 1 and 4 skip a round            |
 | `msi-2026.json`                       | 2026 Mid-Season Invitational   | 8-team DE, all Bo5                                | Bo5 throughout; 3-2 series                                          |
 | `lol-worlds-2026.json`                | 2026 World Championship        | Swiss to 3 wins, Bo1 and Bo3; 8-team SE, all Bo5  | `lol-worlds` version 1; Bo1 and Bo3 rounds in one Swiss stage       |
-| `iem-cologne-major-2026.json`         | IEM Cologne Major 2026         | Stage 3 Swiss, all Bo3; 8-team SE                 | `cs2-major` version 2                                               |
+| `iem-cologne-major-2026.json`         | IEM Cologne Major 2026         | Stage 3 Swiss, all Bo3; 8-team SE                 | `cs2-major` version 3, replayed without the third-place decider     |
 | `starladder-budapest-major-2025.json` | StarLadder Budapest Major 2025 | Stage 3 Swiss, Bo1 and Bo3; 8-team SE             | `cs2-major` version 1, Bo1 series; stand-in for Singapore 2026      |
 | `iem-krakow-2026.json`                | IEM Kraków 2026                | 6-team SE with byes                               | Teams entering in the semifinals; a third-place match outside slots |
 | `dreamleague-s28.json`                | DreamLeague Season 28          | Two round-robin groups, Bo2; 4-team DE            | Bo2 draws, a tiebreaker series, an admin order; lower-bracket start |

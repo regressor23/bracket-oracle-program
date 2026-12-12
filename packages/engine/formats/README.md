@@ -10,13 +10,14 @@ tournament only before its round opens, and the changed copy is published with t
 | `ti.json`            | The International                    | Swiss to 4 wins, 16 teams: 190 | Double elimination, 8 teams: 195      |
 | `pgl-wallachia.json` | PGL Wallachia                        | Swiss to 3 wins, 16 teams: 180 | Double elimination, 8 teams: 195      |
 | `blast-slam.json`    | BLAST Slam                           | Four GSL groups: 80            | Double elimination, 6 teams: 165      |
-| `cs2-major.json`     | CS2 Major                            | Stage 3, Swiss, 16 teams: 180  | Single elimination, 8 teams: 120      |
+| `cs2-major.json`     | CS2 Major                            | Stage 3, Swiss, 16 teams: 180  | Single elimination, 8 teams: 120 + 10 |
 | `lol-worlds.json`    | League of Legends World Championship | Swiss stage, 16 teams: 180     | Single elimination, 8 teams: 120      |
 | `lol-msi.json`       | Mid-Season Invitational              | None (play-in not predicted)   | Double elimination, 8 teams, Bo5: 195 |
 
 Numbers are the most base points a perfect prediction earns, before the exact-score bonus (+5 for
 a Bo3, +10 for a Bo5) and the underdog multiplier. Each template's `reference` names the edition it
-was checked against on Liquipedia.
+was checked against on Liquipedia. "+ 10" is the third-place decider (below): it counts only at an
+event that plays one.
 
 `format.schema.json` is the JSON Schema (draft 2020-12) of a template. It covers the shape; the
 engine's `validateFormat` also checks the slot wiring, the Swiss records behind every bucket and
@@ -33,6 +34,15 @@ top of the bracket), or the winner or loser of an earlier slot (`winnerOf`, `los
 edges appear in PandaScore's `previous_matches`, so an imported bracket can be matched to its
 template by shape. A pick is the winner of a slot; picked losers drop to the lower bracket on
 their own.
+
+## Third-place decider
+
+A single-elimination bracket may have one round on the `third-place` side, with one slot between
+the losers of the two series that feed the final (PGL Major Singapore 2026 played the first one at
+a Major; PGL and ESL tier-1 events play one too). It is worth a quarterfinal: 10 points, plus the
+exact-score bonus. Its winner places third and its loser fourth; the champion still comes from the
+final. An event that plays no decider drops the round on import (`withoutThirdPlace`), and a
+replay of such an event does the same, so `cs2-major` keeps 120 there.
 
 ## Changing a template
 

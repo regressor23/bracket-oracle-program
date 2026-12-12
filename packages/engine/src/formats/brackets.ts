@@ -38,6 +38,12 @@ export const DOUBLE_ELIMINATION_8_POINTS = {
 /** Points from the rules: doubling each round, final 40. */
 export const SINGLE_ELIMINATION_8_POINTS = { qf: 10, sf: 20, final: 40 } as const;
 
+/**
+ * A third-place decider between the semifinal losers: worth a quarterfinal, since it decides
+ * no title (founder decision, 12 December 2026).
+ */
+export const THIRD_PLACE_POINTS = 10;
+
 /** Six-team double elimination: the 8-team points without the first lower round. */
 export const DOUBLE_ELIMINATION_6_POINTS = {
   ubqf: 10,
@@ -178,6 +184,11 @@ export function doubleElimination6(options: DoubleElimination6Options): BracketS
 
 export interface SingleElimination8Options extends StageBase {
   rounds: Record<keyof typeof SINGLE_ELIMINATION_8_POINTS, Omit<RoundSpec, 'points'>>;
+  /**
+   * A third-place decider between the semifinal losers, played before the final. Events that
+   * play none drop it on import (`withoutThirdPlace`).
+   */
+  thirdPlace?: Omit<RoundSpec, 'points'>;
 }
 
 /** Eight teams; positions 1–8 fill the four quarterfinals from the top. */
@@ -191,6 +202,9 @@ export function singleElimination8(options: SingleElimination8Options): BracketS
     side,
     points: SINGLE_ELIMINATION_8_POINTS[id],
   });
+  const third: BracketRound | null = options.thirdPlace
+    ? { id: 'third', ...options.thirdPlace, side: 'third-place', points: THIRD_PLACE_POINTS }
+    : null;
 
   return {
     id: options.id,
@@ -198,7 +212,12 @@ export function singleElimination8(options: SingleElimination8Options): BracketS
     kind: 'bracket',
     style: 'single-elimination',
     teams: 8,
-    rounds: [round('qf', 'upper'), round('sf', 'upper'), round('final', 'final')],
+    rounds: [
+      round('qf', 'upper'),
+      round('sf', 'upper'),
+      ...(third ? [third] : []),
+      round('final', 'final'),
+    ],
     slots: [
       slot('qf-1', 'qf', position(1), position(2)),
       slot('qf-2', 'qf', position(3), position(4)),
@@ -206,9 +225,29 @@ export function singleElimination8(options: SingleElimination8Options): BracketS
       slot('qf-4', 'qf', position(7), position(8)),
       slot('sf-1', 'sf', winnerOf('qf-1'), winnerOf('qf-2')),
       slot('sf-2', 'sf', winnerOf('qf-3'), winnerOf('qf-4')),
+      ...(third ? [slot('third', 'third', loserOf('sf-1'), loserOf('sf-2'))] : []),
       slot('final', 'final', winnerOf('sf-1'), winnerOf('sf-2')),
     ],
   };
+}
+
+/**
+ * The stage without its third-place decider, for an event that plays none: what an import keeps
+ * when PandaScore lists no decider. A stage without one comes back as it is.
+ */
+export function withoutThirdPlace(stage: BracketStage): BracketStage {
+  const deciders = new Set(stage.rounds.filter((r) => r.side === 'third-place').map((r) => r.id));
+  if (deciders.size === 0) return stage;
+  return {
+    ...stage,
+    rounds: stage.rounds.filter((r) => !deciders.has(r.id)),
+    slots: stage.slots.filter((s) => !deciders.has(s.round)),
+  };
+}
+
+/** The stage's third-place decider round, if it has one. */
+export function thirdPlaceRound(stage: BracketStage): BracketRound | undefined {
+  return stage.rounds.find((r) => r.side === 'third-place');
 }
 
 export interface SingleElimination6Options extends StageBase {

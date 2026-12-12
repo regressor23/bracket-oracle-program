@@ -426,7 +426,8 @@
                     },
                     "side": {
                       "type": "string",
-                      "enum": ["upper", "lower", "final"]
+                      "enum": ["upper", "lower", "final", "third-place"],
+                      "description": "Where the round sits. \"third-place\" is a single-elimination decider between the two semifinal losers; an event that plays none drops it on import (withoutThirdPlace)."
                     },
                     "bestOf": {
                       "anyOf": [
@@ -455,7 +456,7 @@
                   "required": ["id", "name", "side", "bestOf", "points"],
                   "additionalProperties": false
                 },
-                "description": "Rounds in display order: upper bracket, lower bracket, then the final."
+                "description": "Rounds in display order: upper bracket, lower bracket, a third-place decider, then the final."
               },
               "slots": {
                 "minItems": 1,
