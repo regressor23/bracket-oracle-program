@@ -28,8 +28,14 @@ trusts them.
    proof, and if we miss a deadline anyone can cancel the pool so every player takes their entry
    back.
 
-Live now: a free test on the CS2 Major in Singapore, 2–13 December 2026, at
-https://bracket-oracleweb-staging.up.railway.app.
+**First live test, done:** the PGL Major Singapore (CS2), 2–13 December 2026. Twelve invited
+testers and the founder locked 16 brackets across two rounds; filling the playoff bracket on a phone
+took a median of 113 seconds; both rounds locked on schedule, and both roots are sealed on Solana
+devnet ([Sealed so far](#sealed-on-solana--solana-hackathon-18-december-2026)).
+
+- Demo video (0:51): https://www.youtube.com/watch?v=z-4wjiEtwRQ
+- The locked playoff round with its «Sealed on Solana» card:
+  https://bracket-oracleweb-staging.up.railway.app/tournaments/cs-go-pgl-major-singapore-2026/bracket
 
 ## Who it's for
 
@@ -64,7 +70,8 @@ us lives here.
    with the values on-chain.
 
 Status: stage 3 in progress since 2 December 2026. All fourteen instructions are in place, fuzzed
-and built verifiably, and three independent reviews have read the program; their findings and the
+and built verifiably, and three AI-model code reviews have read the program (there is no external
+audit yet, so the program enforces hard limits and timeout refunds); their findings and the
 fixes are in [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). A full pool cycle
 ran on a separate devnet address on 3 December ([below](#the-pool-program-on-devnet-3-december));
 the stage 3 address still runs the stage 0 skeleton until the stage 3 deploy. The full reference —
@@ -170,7 +177,7 @@ node packages/verify/dist/cli.js seal receipt.json   # reads the transaction fro
 - `bracket-oracle-verify seal` (this repository) — checks a receipt end to end and reads the anchor
   from the chain rather than taking the platform's word for it.
 - The USDC pool program (this repository, 2–3 December): the 14 instructions above, 92 tests (89 in
-  LiteSVM, 3 on a local validator), Trident fuzzing, three independent reviews
+  LiteSVM, 3 on a local validator), Trident fuzzing, three AI-model code reviews
   ([docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md)), and the devnet demo below.
 - In the private app (Next.js, Fastify, BullMQ):
   - a worker job anchors every round at lock, plus a sweep every 10 minutes;
@@ -184,7 +191,7 @@ stage 3: USDC pools in this repository's Anchor program, with the entries root s
 account.
 
 Live app: https://bracket-oracleweb-staging.up.railway.app — the free test on the PGL Major
-Singapore (CS2) runs 2–13 December.
+Singapore (CS2) ran 2–13 December.
 
 Demo video (0:51): https://www.youtube.com/watch?v=z-4wjiEtwRQ
 
@@ -196,13 +203,15 @@ https://hackathons.solana.com/hackathons/perps-and-prediction-markets/projects/1
 
 **Sealed so far**
 
-| Round                                      | Contest                                | Entries | Transaction                                                                                                                                         |
-| ------------------------------------------ | -------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PGL Major Singapore 2026, Groups (Stage 3) | `847c4a95-3789-48e7-ac77-e5593820747a` | 2       | [5KFemdnh…](https://explorer.solana.com/tx/5KFemdnhKT8r46mLfcTNEQBkLmuuMWDRNUc8G4X5PbUM9qG5uzg7HwSNtKEViJZpWZYamdNNV4LRRMm5JCMBstap?cluster=devnet) |
+| Round                                        | Contest                                | Entries | Transaction                                                                                                                                         |
+| -------------------------------------------- | -------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PGL Major Singapore 2026, Groups (Stage 3)   | `847c4a95-3789-48e7-ac77-e5593820747a` | 2       | [5KFemdnh…](https://explorer.solana.com/tx/5KFemdnhKT8r46mLfcTNEQBkLmuuMWDRNUc8G4X5PbUM9qG5uzg7HwSNtKEViJZpWZYamdNNV4LRRMm5JCMBstap?cluster=devnet) |
+| PGL Major Singapore 2026, Bracket (playoffs) | `3b7b5b65-f2a0-4899-b293-4510bd3a49b1` | 14      | [WRVtkxsE…](https://explorer.solana.com/tx/WRVtkxsEEUtb9GUrrA9rMwFkh68K1rVtKxPxz67uPQRni9hmsWcJSPDeA9sMC1kEXQzTZQSTvAZgpu1Evjk3dcF?cluster=devnet)  |
 
 The Groups round locked on 2 December at 03:55 UTC. The worker anchored its root at 12:03 UTC, a
 minute after its devnet key was configured; it signs as
-`Arwt5nahPffeybxsMFHVr4DcshNoXPuS42PjhAmpfAXx`. From the next round on it anchors right at lock.
+`Arwt5nahPffeybxsMFHVr4DcshNoXPuS42PjhAmpfAXx`. The Bracket round locked on 10 December at
+08:55 UTC, and the worker anchored its root three seconds later.
 
 ### The pool program on devnet, 3 December
 
@@ -260,7 +269,7 @@ app (Next.js, Fastify API, BullMQ worker) lives in a private repository. This re
 everything needed to check a result without trusting us.
 
 Live app: https://bracket-oracleweb-staging.up.railway.app, where the free test on the CS2 Major
-runs in December.
+ran 2–13 December.
 
 Demo video (2:45): https://www.youtube.com/watch?v=WUKwOveWRLo
 

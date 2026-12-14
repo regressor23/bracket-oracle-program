@@ -12,7 +12,7 @@ and every entry goes back in full.
   calls go to the token program.
 - Not audited externally before the public launch; instead the program limits what a bug can cost
   (limits, deadlines anyone can enforce, a small surface), every rule is tested and fuzzed, and the
-  code went through three independent reviews — see [SECURITY.md](../SECURITY.md) and
+  code went through three AI-model code reviews — see [SECURITY.md](../SECURITY.md) and
   [the December 2026 reviews](reviews/2026-12-stage3/README.md).
 
 ## Roles
