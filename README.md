@@ -69,6 +69,22 @@ us lives here.
 4. Anyone can download the published JSON, run `bracket-oracle-verify`, and compare both roots
    with the values on-chain.
 
+**Payouts of a public pool** (engine 0.11.0). The best fifth of the entries are paid, each at
+least 1.5 entries; the rest of the prize pool falls along a curve with exponent 1.4. With N entries
+of E, prize pool P (entries minus the program's rake) and K = ⌊N / 5⌋ places:
+
+```text
+V_i = 1.5·E + (P − 1.5·E·K) · i^−1.4 / Σ_{j=1..K} j^−1.4
+```
+
+Amounts are rounded down to the cent and what is left goes to first place, so the payouts and the
+rake add up to the entries exactly. Entries tied after the tie-break split the places they share.
+A $5 pool of 100 entries pays $134.76 for first place and $9.41 for twentieth.
+
+```bash
+node packages/verify/dist/cli.js pool-payouts pool.json   # ranked entries → places → payouts root
+```
+
 Status: stage 3 in progress since 2 December 2026. All fourteen instructions are in place, fuzzed
 and built verifiably, and three AI-model code reviews have read the program (there is no external
 audit yet, so the program enforces hard limits and timeout refunds); their findings and the

@@ -12,6 +12,10 @@ import {
   payoutLeafSchema,
   payoutProof,
   payoutsRoot,
+  poolPayouts,
+  publicPoolPlaces,
+  rankEntries,
+  splitRake,
   formatPoints,
   getFormatTemplate,
   gslGroupOutcome,
@@ -73,7 +77,14 @@ Commands:
   payouts <file.json>  Recompute a pool's payouts root from { "leaves": [{ "pool", "wallet",
                        "amount" }] }, compare it with "root" and "total" and print the proof of
                        "wallet" when given; or check a proof given as
-                       { "leaf": {...}, "proof": [...], "root": "..." }`;
+                       { "leaf": {...}, "proof": [...], "root": "..." }
+  pool-payouts <file.json>
+                       Recompute what a public pool pays from its ranked entries:
+                       { "entryAmount": "<USDC base units>", "rakeBps": 1000,
+                         "actualMaps": total maps of the round or null,
+                         "entries": [{ "id", "wallet", "points", "tiebreak" }],
+                         "pool": optional pool address, to print the payouts root,
+                         "root": optional published root to compare }`;
 
 export interface CliResult {
   code: number;
@@ -380,6 +391,61 @@ interface ParsedTransaction {
  * Reads an anchoring transaction (see `entriesRootMemo` in the engine) and checks the root in its
  * memo against the leaves, or against the root, contest and count given in the file.
  */
+interface PoolPayoutsInput {
+  entryAmount?: unknown;
+  rakeBps?: unknown;
+  actualMaps?: unknown;
+  entries?: unknown;
+  pool?: unknown;
+  root?: unknown;
+}
+
+/** A public pool's places, payouts per wallet and, given the pool, its payouts root. */
+function describePoolPayouts(input: PoolPayoutsInput): { lines: string[]; issues: string[] } {
+  if (typeof input.entryAmount !== 'string' || !/^[1-9][0-9]*$/.test(input.entryAmount)) {
+    throw new Error('expected "entryAmount" as USDC base units, for example "5000000"');
+  }
+  if (typeof input.rakeBps !== 'number') throw new Error('expected "rakeBps", for example 1000');
+  if (!Array.isArray(input.entries)) throw new Error('expected "entries"');
+  const actualMaps = typeof input.actualMaps === 'number' ? input.actualMaps : null;
+  const entries = input.entries as {
+    id: string;
+    wallet: string;
+    points: number;
+    tiebreak: number | null;
+  }[];
+  const entryAmount = BigInt(input.entryAmount);
+  const total = entryAmount * BigInt(entries.length);
+  const { rake } = splitRake(total, input.rakeBps);
+  const places = publicPoolPlaces(entries.length, entryAmount, input.rakeBps);
+  const ranked = rankEntries(
+    entries.map(({ id, points, tiebreak }) => ({ id, points, tiebreak })),
+    actualMaps,
+  );
+  const walletOf = new Map(entries.map((e) => [e.id, e.wallet]));
+  const result = poolPayouts(
+    ranked.map((r) => ({ id: r.id, wallet: walletOf.get(r.id)!, place: r.place })),
+    places,
+  );
+  const lines = [
+    `${entries.length} entries of ${entryAmount}, ${total} in total`,
+    `rake ${rake}, prize pool ${total - rake}, ${places.length} paid places`,
+    ...result.wallets.map((w) => `  ${w.wallet} ${w.amount}`),
+  ];
+  const issues: string[] = [];
+  if (typeof input.pool === 'string') {
+    const root = payoutsRoot(
+      result.wallets.map((w) => ({ pool: input.pool, wallet: w.wallet, amount: String(w.amount) })),
+    );
+    lines.push(`payouts root ${root.root}`);
+    if (typeof input.root === 'string') {
+      if (input.root === root.root) lines.push('matches the published root');
+      else issues.push(`does not match the published root ${input.root}`);
+    }
+  }
+  return { lines, issues };
+}
+
 async function describeOnchain(
   input: Record<string, unknown>,
   call: RpcCall,
@@ -604,6 +670,26 @@ export async function run(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return { code: 1, stdout: '', stderr: `Cannot compute payouts from ${file}: ${message}` };
+      }
+    }
+    case 'pool-payouts': {
+      if (!file) return { code: 2, stdout: '', stderr: USAGE };
+      try {
+        const { lines, issues } = describePoolPayouts(
+          (await readJson(file, read)) as PoolPayoutsInput,
+        );
+        return {
+          code: issues.length > 0 ? 1 : 0,
+          stdout: lines.join('\n'),
+          stderr: issues.join('\n'),
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          code: 1,
+          stdout: '',
+          stderr: `Cannot compute pool payouts from ${file}: ${message}`,
+        };
       }
     }
     case 'onchain': {
