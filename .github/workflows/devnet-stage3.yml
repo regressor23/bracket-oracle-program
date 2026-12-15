@@ -1,0 +1,124 @@
+# Stage 3, task 7 on Solana devnet: the program behind Squads multisigs and the six scenarios of
+# the specification (tests/stage3/devnet-stage3.ts). Run it from Actions → Stage 3 on devnet, after
+# Deploy to devnet has put this commit's verifiable build at the stage 3 address.
+#
+# Steps, in order:
+#   setup   multisigs, test USDC mint, initialize_config, upgrade authority to the admin multisig
+#   run     the six scenarios (about 40 minutes: scenario 5 waits out the 30-minute root deadline);
+#           scenario 1 stops at its settle proposal for the founder's approval in Squads
+#   finish  after the founder's approval: scenario 1 settled, claimed and closed; both roots of
+#           every pool recomputed with the verify CLI
+#   status  what exists on chain; changes nothing
+#
+# Needs the DEVNET_DEPLOYER_KEYPAIR repository secret: it pays every fee and rent, and the script's
+# own keys derive from it. Rent of entries, claim records and vaults comes back to it. The founder's
+# address is a public key, given at each run; it becomes the third member of both multisigs.
+name: Stage 3 on devnet
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: Step to run
+        type: choice
+        options: [status, setup, run, finish, verify]
+        default: status
+      founder:
+        description: The founder's Phantom address (public key), third member of the multisigs
+        type: string
+        required: true
+      run_tag:
+        description: Tag the pool ids derive from; a new tag starts a fresh set of six pools
+        type: string
+        default: devnet-1
+
+concurrency:
+  group: devnet-stage3
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  stage3:
+    name: Stage 3 on devnet (${{ inputs.step }})
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANCHOR_VERSION: 1.2.1
+      CLUSTER_URL: https://api.devnet.solana.com
+    steps:
+      - name: Check that the deployer secret is set
+        env:
+          DEPLOYER_KEYPAIR: ${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}
+        run: |
+          if [ -z "$DEPLOYER_KEYPAIR" ]; then
+            echo "::error::Add the DEVNET_DEPLOYER_KEYPAIR repository secret"
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Install Anchor CLI
+        run: npm install -g "@anchor-lang/cli@${ANCHOR_VERSION}"
+      - name: Build the IDL, the engine and the verify CLI
+        run: |
+          mkdir -p target/idl
+          anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Write the deployer key
+        env:
+          DEPLOYER_KEYPAIR: ${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/devnet-keys"
+          printf '%s' "$DEPLOYER_KEYPAIR" > "$RUNNER_TEMP/devnet-keys/deployer.json"
+      - name: Run ${{ inputs.step }}
+        working-directory: tests
+        env:
+          STEP: ${{ inputs.step }}
+          FOUNDER: ${{ inputs.founder }}
+          RUN_TAG: ${{ inputs.run_tag }}
+        run: |
+          set -o pipefail
+          DEPLOYER_KEYPAIR="$RUNNER_TEMP/devnet-keys/deployer.json" DEVNET_RPC="$CLUSTER_URL" \
+            EXPLORER_CLUSTER=devnet STAGE3_OUT="$RUNNER_TEMP/stage3" \
+            node --experimental-strip-types stage3/devnet-stage3.ts "$STEP" 2>&1 | tee "$RUNNER_TEMP/stage3.log"
+      - name: Summary
+        if: always()
+        run: |
+          file="$RUNNER_TEMP/stage3/stage3-${{ inputs.step }}.json"
+          [ -f "$file" ] || exit 0
+          node -e '
+            const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const lines = [`### Stage 3 on devnet: ${d.step} (tag ${d.tag})`, ""];
+            lines.push(`- Program: \`${d.program}\``);
+            lines.push(`- Admin multisig: \`${d.multisigs.admin.multisig}\` (vault \`${d.multisigs.admin.vault}\`, time lock ${d.multisigs.admin.timeLock} s)`);
+            lines.push(`- Settler multisig: \`${d.multisigs.settler.multisig}\` (vault \`${d.multisigs.settler.vault}\`)`);
+            if (d.status) lines.push("", "```json", JSON.stringify(d.status, null, 2), "```");
+            if (d.notes.length) lines.push("", ...d.notes.map((n) => `- ${n}`));
+            lines.push("", `${d.steps.length} transactions:`, "");
+            for (const s of d.steps) lines.push(`- [${s.step}](${s.explorer})`);
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          ' "$file"
+      - name: Upload the run's record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage3-devnet-${{ inputs.step }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/stage3
+            ${{ runner.temp }}/stage3.log
+          if-no-files-found: ignore
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/devnet-keys"

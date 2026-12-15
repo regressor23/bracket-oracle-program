@@ -191,6 +191,122 @@ jobs:
             console.log(d.steps.length + " transactions, balances as expected");
           ' "$RUNNER_TEMP/demo.json"
 
+  stage3:
+    # Stage 3, task 7 on a local validator before devnet: the Squads v4 program and its program
+    # config cloned from devnet, the program built as SBPF v3 for a fresh address, then every
+    # step of tests/stage3/devnet-stage3.ts with a throwaway key in the founder's place, a 20 s
+    # admin time lock and scenario 5 stopped at its refused early void (no 30-minute wait).
+    name: Stage 3 devnet run on a local validator
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      AGAVE_VERSION: v4.3.2
+      ANCHOR_VERSION: 1.2.1
+      RPC: http://127.0.0.1:8899
+      SQUADS: SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache Solana toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-${{ env.AGAVE_VERSION }}
+      - name: Install Agave (Solana CLI)
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/solana" ]; then
+            sh -c "$(curl -sSfL https://release.anza.xyz/${AGAVE_VERSION}/install)"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Anchor CLI
+        run: npm install -g @anchor-lang/cli@${ANCHOR_VERSION}
+      - name: Throwaway keys
+        run: |
+          keys="$RUNNER_TEMP/keys"
+          mkdir -p "$keys"
+          for name in deployer program buffer founder; do
+            solana-keygen new --no-bip39-passphrase --silent --outfile "$keys/$name.json" > /dev/null
+          done
+          echo "KEYS=$keys" >> "$GITHUB_ENV"
+          echo "PROGRAM_ID=$(solana-keygen pubkey "$keys/program.json")" >> "$GITHUB_ENV"
+      - name: Build as SBPF v3 for the fresh address
+        run: |
+          stage3=$(sed -n 's/^declare_id!("\(.*\)");$/\1/p' programs/bracket_oracle/src/lib.rs)
+          sed -i "s/$stage3/$PROGRAM_ID/" programs/bracket_oracle/src/lib.rs Anchor.toml
+          (cd programs/bracket_oracle && cargo-build-sbf --tools-version v1.57 --arch v3)
+          python3 scripts/sbpf-version.py target/deploy/bracket_oracle.so 3
+          mkdir -p target/idl
+          anchor idl build -p bracket_oracle -o target/idl/bracket_oracle.json
+          grep -q "\"address\": \"$PROGRAM_ID\"" target/idl/bracket_oracle.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Start a local validator with Squads v4 cloned from devnet
+        run: |
+          config=$(cd tests && node -e '
+            const m = require("@sqds/multisig");
+            console.log(m.getProgramConfigPda({})[0].toBase58());
+          ')
+          solana-test-validator --reset --quiet --ledger "$RUNNER_TEMP/ledger" \
+            --mint "$(solana-keygen pubkey "$KEYS/deployer.json")" \
+            --url https://api.devnet.solana.com \
+            --clone-upgradeable-program "$SQUADS" --clone "$config" \
+            > "$RUNNER_TEMP/validator.log" 2>&1 &
+          for _ in $(seq 1 90); do
+            solana -u "$RPC" cluster-version > /dev/null 2>&1 && break
+            sleep 1
+          done
+          solana -u "$RPC" -k "$KEYS/deployer.json" program show "$SQUADS"
+      - name: Deploy the way the devnet workflow does
+        run: |
+          set -o pipefail
+          solana -u "$RPC" -k "$KEYS/deployer.json" program deploy target/deploy/bracket_oracle.so \
+            --program-id "$KEYS/program.json" \
+            --buffer "$KEYS/buffer.json" \
+            --upgrade-authority "$KEYS/deployer.json" 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          if grep -qi "seed phrase" "$RUNNER_TEMP/deploy.log"; then
+            echo "::error::solana program deploy printed a seed phrase"
+            exit 1
+          fi
+      - name: Run the six scenarios
+        working-directory: tests
+        env:
+          ADMIN_TIMELOCK_SECONDS: 20
+          ROOT_TIMEOUT: skip
+          RUN_TAG: ci
+          STAGE3_PAUSE_MS: 0
+        run: |
+          DEPLOYER_KEYPAIR="$KEYS/deployer.json" FOUNDER_KEYPAIR="$KEYS/founder.json" \
+            DEVNET_RPC="$RPC" EXPLORER_CLUSTER=custom STAGE3_OUT="$RUNNER_TEMP/stage3" \
+            node --experimental-strip-types stage3/devnet-stage3.ts all
+      - name: Check the outcome
+        run: |
+          node -e '
+            const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const fail = (m) => { console.error(m); process.exit(1); };
+            const want = { S1: "closed", S2: "closed", S3: "closed", S4: "closed", S5: "open", S6: "closed" };
+            if (JSON.stringify(d.status.pools) !== JSON.stringify(want)) fail("pools: " + JSON.stringify(d.status.pools));
+            if (d.status.upgradeAuthority !== d.multisigs.admin.vault) fail("upgrade authority " + d.status.upgradeAuthority);
+            const entries = d.verify.filter((r) => r.entries).map((r) => r.scenario);
+            const payouts = d.verify.filter((r) => r.payouts).map((r) => r.scenario);
+            if (entries.join() !== "1,2,4,6" || payouts.join() !== "1,2,6") fail("roots " + entries + " / " + payouts);
+            for (const note of ["TooManyEntries", "PoolFull", "VoidNotAllowed"]) {
+              if (!d.notes.some((n) => n.includes(note))) fail("no refusal with " + note);
+            }
+            if (d.plannedEntries < 100) fail("only " + d.plannedEntries + " entries");
+            console.log(d.steps.length + " transactions, " + d.plannedEntries + " entries, roots verified");
+          ' "$RUNNER_TEMP/stage3/stage3-all.json"
+      - name: Validator log on failure
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/validator.log" || true
+
   verifiable:
     name: Verifiable build
     runs-on: ubuntu-latest

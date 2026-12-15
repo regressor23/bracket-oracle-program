@@ -394,6 +394,36 @@ Both hold the JSON array written by `solana-keygen`. Fund the deployer with devn
 [faucet.solana.com](https://faucet.solana.com). These are devnet-only keys; mainnet keys never go
 through CI, and mainnet upgrades will go through a Squads multisig.
 
+### Stage 3 on devnet: multisigs and the six scenarios
+
+The **Stage 3 on devnet** workflow (Actions → Stage 3 on devnet) puts the program behind two
+[Squads v4](https://github.com/Squads-Protocol/v4) multisigs and runs the six scenarios of the stage 3
+specification, at least 100 entries in at least five pools, with a test USDC mint
+(`tests/stage3/devnet-stage3.ts`). Both multisigs have the same three members: two test keys of the
+script and the founder's Phantom.
+
+| Role               | Who                                                     |
+| ------------------ | ------------------------------------------------------- |
+| admin and treasury | vault of the admin multisig: 2 of 3, 5-minute time lock |
+| settler            | vault of the settler multisig: 2 of 3, no time lock     |
+| operator           | a key of the script                                     |
+| upgrade authority  | vault of the admin multisig, from the `setup` step on   |
+
+Run it after **Deploy to devnet**, one step at a time:
+
+1. `setup` — the multisigs, the test mint, `initialize_config` and the upgrade authority moved from
+   the deployer to the admin multisig. From then on **Deploy to devnet** can no longer upgrade the
+   program: an upgrade is a proposal in the admin multisig.
+2. `run` — the six scenarios, about 40 minutes (scenario 5 waits out the 30-minute root deadline).
+   Scenario 1 stops at its settle proposal, approved by one test key.
+3. The founder approves that proposal with Phantom on devnet in the Squads interface.
+4. `finish` — scenario 1 settled, claimed and closed; both roots of every pool read from the chain
+   and recomputed with the verify CLI.
+
+Every step reads the chain first and does only what is missing, so a failed run can simply be run
+again. CI runs the same script on a local validator with Squads cloned from devnet, a throwaway key
+in the founder's place and a 20-second time lock.
+
 ## Security
 
 Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
