@@ -1,5 +1,12 @@
 import type { BN } from '@anchor-lang/core';
-import { payoutProof, payoutsRoot, type PayoutsRoot } from '@bracket-oracle/engine';
+import {
+  merkleProof,
+  merkleTree,
+  payoutLeafHash,
+  payoutProof,
+  payoutsRoot,
+  type PayoutsRoot,
+} from '@bracket-oracle/engine';
 import type { Address, KeyPairSigner } from '@solana/kit';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Chain, events, USDC } from './support/chain.js';
@@ -45,6 +52,7 @@ interface PoolAccount {
 }
 
 const START = 1_765_000_000n;
+const U64_MAX = 2n ** 64n - 1n;
 
 describe('settle and claim', () => {
   let chain: Chain;
@@ -332,6 +340,57 @@ describe('settle and claim', () => {
       expectOk(
         await claim(chain, platform, pool, player.signer.address, amounts[2]!, proofOf(player)),
       );
+    });
+  });
+
+  // A settlement checks only the declared total (payouts + rake = entries): the root itself is
+  // a merkle tree the program cannot sum. These guards hold even when a wrong root gets signed.
+  describe('a wrong payouts root', () => {
+    it('cannot pay out more than the declared total', async () => {
+      await lockedPool(10);
+      // $50 in, $5 rake, $45 declared, but the root promises $30 to each of two wallets.
+      const [first, second] = players;
+      const wrong = payouts([
+        [first!, 30n * USDC],
+        [second!, 30n * USDC],
+      ]);
+      expectOk(await settle(chain, platform, pool, wrong.root, 45n * USDC));
+      const proof = (player: Player) => payoutProof(wrong, player.signer.address).proof;
+
+      expectOk(
+        await claim(chain, platform, pool, first!.signer.address, 30n * USDC, proof(first!)),
+      );
+      expectCode(
+        await claim(chain, platform, pool, second!.signer.address, 30n * USDC, proof(second!)),
+        'ClaimExceedsPayouts',
+      );
+      expect(state().paidOut.toString()).toBe((30n * USDC).toString());
+      expect(await balance(second!)).toBe(0n);
+      expect(vault()).toBe(15n * USDC);
+      expect(chain.fetch('claimStatus', claimAddress(pool, second!.signer.address))).toBeNull();
+    });
+
+    it('cannot overflow the amount paid out', async () => {
+      await lockedPool(10);
+      const [first, second] = players;
+      // The engine refuses such a root (its total exceeds 2^64 - 1), so the tree is built by hand.
+      const leaves = [
+        { pool, wallet: first!.signer.address, amount: (10n * USDC).toString() },
+        { pool, wallet: second!.signer.address, amount: U64_MAX.toString() },
+      ];
+      const tree = merkleTree(leaves.map((leaf) => payoutLeafHash(leaf)));
+      expectOk(await settle(chain, platform, pool, tree.root, 45n * USDC));
+
+      expectOk(
+        await claim(chain, platform, pool, first!.signer.address, 10n * USDC, merkleProof(tree, 0)),
+      );
+      expectCode(
+        await claim(chain, platform, pool, second!.signer.address, U64_MAX, merkleProof(tree, 1)),
+        'MathOverflow',
+      );
+      expect(state().paidOut.toString()).toBe((10n * USDC).toString());
+      expect(await balance(second!)).toBe(0n);
+      expect(vault()).toBe(35n * USDC);
     });
   });
 
