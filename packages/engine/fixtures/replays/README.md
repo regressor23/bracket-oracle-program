@@ -7,7 +7,10 @@ happened. The test computes every stage from the series and fails on any differe
 to the engine or a template that would score a past event differently is caught before release.
 
 Results were read on Liquipedia on 3 November 2026; the 2026 World Championship was read on
-21 November 2026. Each series links to the page it was read from.
+21 November 2026. Each series links to the page it was read from. PGL Major Singapore 2026 is the
+exception: Liquipedia refused automated reads on 15 December 2026, so its series were read from
+PandaScore and checked against esports.gg (see the fixture's notes); they link to the Liquipedia
+pages that list them.
 
 The fixtures ship with the package from v0.4.1 as
 `@bracket-oracle/engine/fixtures/replays/<file>.json`. The platform reads the same files in its
@@ -21,13 +24,14 @@ polling and confirmation before their outcomes are compared.
 | `blast-slam-8.json`                   | BLAST Slam VIII                | Four GSL groups; 6-team DE                        | GSL places; bracket where positions 1 and 4 skip a round            |
 | `msi-2026.json`                       | 2026 Mid-Season Invitational   | 8-team DE, all Bo5                                | Bo5 throughout; 3-2 series                                          |
 | `lol-worlds-2026.json`                | 2026 World Championship        | Swiss to 3 wins, Bo1 and Bo3; 8-team SE, all Bo5  | `lol-worlds` version 1; Bo1 and Bo3 rounds in one Swiss stage       |
+| `pgl-major-singapore-2026.json`       | PGL Major Singapore 2026       | Stage 3 Swiss, all Bo3; 8-team SE with a decider  | `cs2-major` version 3 with its third-place decider; the Bo5 final   |
 | `iem-cologne-major-2026.json`         | IEM Cologne Major 2026         | Stage 3 Swiss, all Bo3; 8-team SE                 | `cs2-major` version 3, replayed without the third-place decider     |
 | `starladder-budapest-major-2025.json` | StarLadder Budapest Major 2025 | Stage 3 Swiss, Bo1 and Bo3; 8-team SE             | `cs2-major` version 1, Bo1 series; stand-in for Singapore 2026      |
 | `iem-krakow-2026.json`                | IEM Kraków 2026                | 6-team SE with byes                               | Teams entering in the semifinals; a third-place match outside slots |
 | `dreamleague-s28.json`                | DreamLeague Season 28          | Two round-robin groups, Bo2; 4-team DE            | Bo2 draws, a tiebreaker series, an admin order; lower-bracket start |
 
-Still to add: PGL Major Singapore 2026 (final on 13 December), which replaces Budapest 2025 as the
-CS2 Major of the set. No 2026 tier-1 event in the three games had a grand final with a bracket
+PGL Major Singapore 2026 joined on 15 December 2026 as the CS2 Major of the set; Budapest 2025
+stays for its Bo1 series. No 2026 tier-1 event in the three games had a grand final with a bracket
 reset; the engine's unit tests cover resets.
 
 ## Shape
