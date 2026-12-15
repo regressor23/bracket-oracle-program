@@ -63,7 +63,17 @@ function templateOf(fixture: Fixture): FormatTemplate {
 const winnerOf = (s: SeriesResult) => s.winner ?? (s.score1 > s.score2 ? s.team1 : s.team2);
 
 it('has fixtures to replay', () => {
-  expect(files.length).toBeGreaterThanOrEqual(9);
+  expect(files.length).toBeGreaterThanOrEqual(10);
+});
+
+it('replays a CS2 Major with its third-place decider (PGL Major Singapore 2026)', () => {
+  const singapore = JSON.parse(
+    readFileSync(`${dir}pgl-major-singapore-2026.json`, 'utf8'),
+  ) as Fixture;
+  const playoffs = singapore.stages.playoffs!;
+  expect(Object.keys((playoffs.results as BracketResults).series)).toContain('third');
+  const places = (playoffs.expected as { placements: { from: number; to: number }[] }).placements;
+  expect(places.filter((p) => p.from === p.to).map((p) => p.from)).toEqual([1, 2, 3, 4]);
 });
 
 describe.each(files)('%s', (file) => {
