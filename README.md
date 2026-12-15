@@ -455,10 +455,11 @@ pool ended closed, and `finish` read both roots of each from the chain and recom
 verify CLI: all six match. The program's upgrade authority moved to the admin vault in the
 [setup step](https://explorer.solana.com/tx/6oZxyNNMKYAntSXArPfBrGG17U7ymLKEYfhC1eEPrVVgZVuzRCJ2iadFZA39mLNfUH6RYs4VFTbyaLmXzTJcR3i?cluster=devnet).
 
-The specification also asks for scenario 1 once more on Circle's devnet USDC
-(`4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`). The mint is fixed for the life of a Config by
-design, and this Config holds the test mint, so that run needs the same build at a second devnet
-address with its own Config. It is left open.
+The specification also asked for scenario 1 once more on Circle's devnet USDC
+(`4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`). The founder decided on 15 December to skip it:
+the mint is fixed for the life of a Config, so it would need the same build at a second devnet
+address, and the run above already covers every instruction with a classic SPL Token mint of the
+same 6 decimals.
 
 ## Security
 
