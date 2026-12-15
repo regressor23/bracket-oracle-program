@@ -72,10 +72,11 @@ us lives here.
 Status: stage 3 in progress since 2 December 2026. All fourteen instructions are in place, fuzzed
 and built verifiably, and three AI-model code reviews have read the program (there is no external
 audit yet, so the program enforces hard limits and timeout refunds); their findings and the
-fixes are in [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). A full pool cycle
-ran on a separate devnet address on 3 December ([below](#the-pool-program-on-devnet-3-december));
-the stage 3 address still runs the stage 0 skeleton until the stage 3 deploy. The full reference —
-accounts, every check and error, invariants — is in [docs/program.md](docs/program.md).
+fixes are in [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). On 15 December
+the stage 3 address took the verifiable build behind two Squads multisigs and ran the six scenarios
+of the specification: 106 entries in six pools, every root recomputed from the chain
+([the run](#the-run-of-15-december-2026)). The full reference — accounts, every check and error,
+invariants — is in [docs/program.md](docs/program.md).
 
 ## The program so far
 
@@ -346,11 +347,12 @@ solana-verify verify-from-repo -u devnet --program-id 8RDMewh6hyF8dhHxsKDZZrhjnq
   --arch v3
 ```
 
-| Cluster | Program                                        | Build                                             | Executable hash |
-| ------- | ---------------------------------------------- | ------------------------------------------------- | --------------- |
-| devnet  | `8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv` | stage 0 skeleton, `anchor build` (not verifiable) | —               |
+| Cluster | Program                                        | Build                                                   | Executable hash                                                    |
+| ------- | ---------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------ |
+| devnet  | `8RDMewh6hyF8dhHxsKDZZrhjnqkymtxLyHnHZaADciLv` | verifiable SBPF v3 build of `ca79db5`, 15 December 2026 | `96ed45c28fa8d55561f6e4bd630925a9599a04fd60452c6edeac5d984456236e` |
 
-The devnet row changes when the stage 3 program is deployed (task 7 of stage 3). After changing an
+The upgrade authority of the devnet program is the admin multisig's vault since 15 December, so a
+new devnet build goes on chain through a proposal in that multisig. After changing an
 instruction, regenerate the types with `trident fuzz refresh fuzz_pools`.
 
 ```bash
@@ -385,10 +387,10 @@ runs upgrade it. Devnet refuses new deploys and upgrades of SBPF v0, v1 and v2 p
 data account of the stage 0 skeleton (SBPF v0, 111,101 bytes) to the new size. The workflow
 reads two repository secrets that never enter this repository:
 
-| Secret                    | What                                                        |
-| ------------------------- | ----------------------------------------------------------- |
-| `DEVNET_DEPLOYER_KEYPAIR` | Pays for the deploy and stays the program upgrade authority |
-| `DEVNET_PROGRAM_KEYPAIR`  | Keypair of the program address above                        |
+| Secret                    | What                                                                  |
+| ------------------------- | --------------------------------------------------------------------- |
+| `DEVNET_DEPLOYER_KEYPAIR` | Pays for the deploy; upgrade authority until the stage 3 `setup` step |
+| `DEVNET_PROGRAM_KEYPAIR`  | Keypair of the program address above                                  |
 
 Both hold the JSON array written by `solana-keygen`. Fund the deployer with devnet SOL at
 [faucet.solana.com](https://faucet.solana.com). These are devnet-only keys; mainnet keys never go
@@ -423,6 +425,40 @@ Run it after **Deploy to devnet**, one step at a time:
 Every step reads the chain first and does only what is missing, so a failed run can simply be run
 again. CI runs the same script on a local validator with Squads cloned from devnet, a throwaway key
 in the founder's place and a 20-second time lock.
+
+#### The run of 15 December 2026
+
+Workflow runs: [setup](https://github.com/regressor23/bracket-oracle-program/actions/runs/49506787725),
+[run](https://github.com/regressor23/bracket-oracle-program/actions/runs/49507160346) and
+[finish](https://github.com/regressor23/bracket-oracle-program/actions/runs/49513930596), 225
+transactions in all. The program was the verifiable build of `ca79db5` (hash above).
+
+| Account                                          | Address                                        |
+| ------------------------------------------------ | ---------------------------------------------- |
+| Admin multisig                                   | `8dK9rT1SYfRQq2DNQ49rQEp2Rd53H5kviNpZHBzWT1SE` |
+| Admin vault (upgrade authority, admin, treasury) | `CGc6uqrV42Xe75eu6w7t8u3pWwK4STdYX47yH9UWLqGX` |
+| Settler multisig                                 | `ZSJCXQZwW2tTN2t99VSP43otGbqqyVppbFMgYoeJSLE`  |
+| Settler vault                                    | `5sYQJHyeVEoPiAPVtmjgH7Us9BVLSB5X3QhxfZo9ukMQ` |
+| Founder's Phantom (member)                       | `EigmdisgqPwCKSqdeLsvuWboEkNag7MTx4ekPH5gzGsX` |
+
+| Scenario | Pool                                           | Entries  | What happened                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------- | ---------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1       | `6qhLEkVzvdCiP9DgNEkP18aANGZFC8TFe2XrMVJKpwJz` | 20 × $5  | Settled through the settler multisig, transaction 4: member A and the founder's [approval from Phantom](https://explorer.solana.com/tx/5iEBKLCvLN5zsKS5uHAtkDGfPe62Aj76kU8QgaSTvqS9jHFeawqsDnXvGuoTYMemW9wpT5adT5Ksd3b5iFEQ8Vih?cluster=devnet); [executed](https://explorer.solana.com/tx/5QNrfYrHLi8hxvyrdbAA6xnVHwPigRE5FKx7fb5fcwU1pQZmpVWB7Kcwt1VR3txNUSpejrM3uborfAtChLiRgubC?cluster=devnet); four claims of $90 with merkle proofs, rake $10 |
+| S2       | `8HvUJkAqyRG9ToyP7qVZ1w4PwbA7uSfbSBmCsbaf7MMb` | 20       | Three brackets from one wallet; a fourth refused with `TooManyEntries`, an entry past the limit with `PoolFull`; settled, $90 paid, rake $10                                                                                                                                                                                                                                                                                                         |
+| S3       | `GGDq8bVUKVGaN4zmXBJM2rAmTm1m4yhnXdFdnjcCAkQk` | 9 × $5   | Nine of the ten needed: voided at lock, all refunded                                                                                                                                                                                                                                                                                                                                                                                                 |
+| S4       | `9uQWxQguPsHKbhHyohB6K8X2XvXQ9tn4KZ1ENJNUYD7e` | 25 × $1  | Voided through the settler multisig after the lock, all refunded                                                                                                                                                                                                                                                                                                                                                                                     |
+| S5       | `GRNq8h3Jqh9paYihnN6ccKi5mVNpJ21wrab4JRjotsqW` | 12 × $1  | No entries root by 30 minutes after lock time: an early void refused with `VoidNotAllowed`, then a player voided it and all were refunded                                                                                                                                                                                                                                                                                                            |
+| S6       | `5PKfTn1VzNWq6nBTBbFF1rq3xR6ZRvHzo2zWU5BXYWPk` | 20 × $10 | League: settled, $180 paid, rake $20 of which `claim_creator` paid the creator $6                                                                                                                                                                                                                                                                                                                                                                    |
+
+The treasury withdrew $24.00 of rake through the admin multisig after its 5-minute time lock. Every
+pool ended closed, and `finish` read both roots of each from the chain and recomputed them with the
+verify CLI: all six match. The program's upgrade authority moved to the admin vault in the
+[setup step](https://explorer.solana.com/tx/6oZxyNNMKYAntSXArPfBrGG17U7ymLKEYfhC1eEPrVVgZVuzRCJ2iadFZA39mLNfUH6RYs4VFTbyaLmXzTJcR3i?cluster=devnet).
+
+The specification also asks for scenario 1 once more on Circle's devnet USDC
+(`4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`). The mint is fixed for the life of a Config by
+design, and this Config holds the test mint, so that run needs the same build at a second devnet
+address with its own Config. It is left open.
 
 ## Security
 
