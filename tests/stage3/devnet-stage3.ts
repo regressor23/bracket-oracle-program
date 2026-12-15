@@ -1102,6 +1102,10 @@ function writeSummary(extra: Record<string, unknown>) {
     steps,
   };
   const file = `${OUT_DIR}/stage3-${STEP}.json`;
+  // The log carries the state too: a run's artifact is not always within reach.
+  const replacer = (_: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v);
+  if (extra.status) console.log(`\nStatus: ${JSON.stringify(extra.status, replacer, 2)}`);
+  if (notes.length > 0) console.log(`\nNotes:\n${notes.map((n) => `- ${n}`).join('\n')}`);
   writeFileSync(
     file,
     `${JSON.stringify(summary, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2)}\n`,
