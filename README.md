@@ -35,7 +35,7 @@ devnet ([Sealed so far](#sealed-on-solana--solana-hackathon-18-december-2026)).
 
 - Demo video (0:51): https://www.youtube.com/watch?v=z-4wjiEtwRQ
 - The locked playoff round with its «Sealed on Solana» card:
-  https://bracket-oracleweb-staging.up.railway.app/tournaments/cs-go-pgl-major-singapore-2026/bracket
+  https://staging.bracket-oracle.net/tournaments/cs-go-pgl-major-singapore-2026/bracket
 
 ## Who it's for
 
@@ -207,7 +207,7 @@ as an SPL Memo, read back through a Solana RPC by the API and by `bracket-oracle
 stage 3: USDC pools in this repository's Anchor program, with the entries root stored in the pool
 account.
 
-Live app: https://bracket-oracleweb-staging.up.railway.app — the free test on the PGL Major
+Live app: https://staging.bracket-oracle.net — the free test on the PGL Major
 Singapore (CS2) ran 2–13 December.
 
 Demo video (0:51): https://www.youtube.com/watch?v=z-4wjiEtwRQ
@@ -285,7 +285,7 @@ first match, sign it with their Solana wallet and climb a leaderboard; USDC pool
 app (Next.js, Fastify API, BullMQ worker) lives in a private repository. This repository holds
 everything needed to check a result without trusting us.
 
-Live app: https://bracket-oracleweb-staging.up.railway.app, where the free test on the CS2 Major
+Live app: https://staging.bracket-oracle.net, where the free test on the CS2 Major
 ran 2–13 December.
 
 Demo video (2:45): https://www.youtube.com/watch?v=WUKwOveWRLo
