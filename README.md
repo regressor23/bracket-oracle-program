@@ -492,6 +492,13 @@ in the admin multisig, and nothing else in the config changes. Run **Stage 3 on 
 The script's own operator key stops being the operator, so the stage 3 scenarios cannot run again
 on this config. CI runs the same change on a local validator at the end of the `all` step.
 
+Done on 20 December 2026:
+
+- [Proposal](https://github.com/regressor23/bracket-oracle-program/actions/runs/50637315854): transaction 2 of the admin multisig.
+- Approvals: member A and the founder's Phantom.
+- [Executed](https://explorer.solana.com/tx/32NKANNiCzE2amR9tuVunUEFU5yEuqFchURXdM9Vzp4CxpnzuqQJc4xKUBmjGbfkJokoN7dLu1VQt4xL7GPLz4Xt?cluster=devnet) after the time lock ([run](https://github.com/regressor23/bracket-oracle-program/actions/runs/50642713531)).
+- The operator is now the backend's key `EN558ufT1B9cq982C6WFGZwd2GkRBTuyP7jBotuEDofD`, which then created the first three paid pools of the platform's staging.
+
 ## Security
 
 Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
