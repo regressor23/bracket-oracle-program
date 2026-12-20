@@ -8,6 +8,9 @@
 #           scenario 1 stops at its settle proposal for the founder's approval in Squads
 #   finish  after the founder's approval: scenario 1 settled, claimed and closed; both roots of
 #           every pool recomputed with the verify CLI
+#   operator  stage 4: the backend's key (new_operator) becomes the program's operator through
+#           update_config in the admin multisig. The first run proposes and approves as member A,
+#           then stops for the founder's approval in Squads; a run after the time lock executes it
 #   status  what exists on chain; changes nothing
 #
 # Needs the DEVNET_DEPLOYER_KEYPAIR repository secret: it pays every fee and rent, and the script's
@@ -21,7 +24,7 @@ on:
       step:
         description: Step to run
         type: choice
-        options: [status, setup, run, finish, verify]
+        options: [status, setup, run, finish, verify, operator]
         default: status
       founder:
         description: The founder's Phantom address (public key), third member of the multisigs
@@ -31,6 +34,10 @@ on:
         description: Tag the pool ids derive from; a new tag starts a fresh set of six pools
         type: string
         default: devnet-1
+      new_operator:
+        description: For the operator step, the backend operator key's public address
+        type: string
+        default: ''
 
 concurrency:
   group: devnet-stage3
@@ -88,6 +95,7 @@ jobs:
           STEP: ${{ inputs.step }}
           FOUNDER: ${{ inputs.founder }}
           RUN_TAG: ${{ inputs.run_tag }}
+          NEW_OPERATOR: ${{ inputs.new_operator }}
         run: |
           set -o pipefail
           DEPLOYER_KEYPAIR="$RUNNER_TEMP/devnet-keys/deployer.json" DEVNET_RPC="$CLUSTER_URL" \

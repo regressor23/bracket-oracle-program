@@ -195,7 +195,8 @@ jobs:
     # Stage 3, task 7 on a local validator before devnet: the Squads v4 program and its program
     # config cloned from devnet, the program built as SBPF v3 for a fresh address, then every
     # step of tests/stage3/devnet-stage3.ts with a throwaway key in the founder's place, a 20 s
-    # admin time lock and scenario 5 stopped at its refused early void (no 30-minute wait).
+    # admin time lock and scenario 5 stopped at its refused early void (no 30-minute wait); last,
+    # the operator moves to another key through the admin multisig, as stage 4 does on devnet.
     name: Stage 3 devnet run on a local validator
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -301,6 +302,8 @@ jobs:
               if (!d.notes.some((n) => n.includes(note))) fail("no refusal with " + note);
             }
             if (d.plannedEntries < 100) fail("only " + d.plannedEntries + " entries");
+            if (d.status.operator === d.operator) fail("the operator did not change through the admin multisig");
+            if (!d.notes.some((n) => n.startsWith("Operator ") && n.includes("approved by member A and the founder"))) fail("no operator change note");
             console.log(d.steps.length + " transactions, " + d.plannedEntries + " entries, roots verified");
           ' "$RUNNER_TEMP/stage3/stage3-all.json"
       - name: Validator log on failure
