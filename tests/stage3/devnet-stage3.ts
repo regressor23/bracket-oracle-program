@@ -8,6 +8,10 @@
 //           the second approval is the founder's, from Phantom
 //   finish  once the founder has approved: settles scenario 1, pays its claims and closes it
 //   verify  reads both roots of every pool from the chain and recomputes them with the verify CLI
+//   operator  stage 4 (ADR 0015 in the monorepo): makes NEW_OPERATOR, the backend's key, the
+//           program's operator through `update_config` in the admin multisig. Member A proposes
+//           and approves; the second approval is the founder's, from Phantom; after the time lock
+//           a rerun executes it. Changes nothing else in the config
 //   status  prints what exists on chain, changes nothing
 //
 // Every step reads the chain first and does only what is missing, so a rerun after a failure goes
@@ -18,6 +22,8 @@
 //     stage3/devnet-stage3.ts <step>        (from tests/, after the program build)
 //
 // FOUNDER_KEYPAIR (local validator only) signs as the founder, so CI runs everything unattended.
+// NEW_OPERATOR is the backend's public key for the operator step; in the `all` step on a local
+// validator a key of the script stands in for it.
 // ADMIN_TIMELOCK_SECONDS sets the admin multisig's time lock (300 on devnet). ROOT_TIMEOUT=skip
 // leaves scenario 5 at its refused early void instead of waiting the 30 minutes.
 
@@ -1052,6 +1058,7 @@ async function status() {
     deployerSol: (await withRetry(() => connection.getBalance(deployer.publicKey))) / LAMPORTS,
     upgradeAuthority: (await upgradeAuthority())?.toBase58() ?? null,
     config: (await accountInfo(CONFIG))?.data.length ?? null,
+    operator: (await configOperator())?.toBase58() ?? null,
   };
   for (const spec of [adminSpec, settlerSpec]) {
     const at = multisigPda(spec.createKey.publicKey);
@@ -1113,6 +1120,98 @@ function writeSummary(extra: Record<string, unknown>) {
   console.log(`\n${steps.length} transactions; summary in ${file}`);
 }
 
+// --- Stage 4: the backend's operator key ---------------------------------------------------------
+
+/** Config layout after the 8-byte discriminator: admin, settler, operator, treasury, mint. */
+async function configOperator(): Promise<PublicKey | null> {
+  const info = await accountInfo(CONFIG);
+  return info ? new PublicKey(info.data.subarray(72, 104)) : null;
+}
+
+async function updateConfigIx(update: Record<string, unknown>) {
+  const empty = {
+    settler: null,
+    operator: null,
+    treasury: null,
+    maxEntryAmount: null,
+    maxPoolAmount: null,
+    maxOpenAmount: null,
+    maxRakeBps: null,
+    maxCreatorShareBps: null,
+    paused: null,
+  };
+  return methods('updateConfig')({ ...empty, ...update })
+    .accountsStrict({ config: CONFIG, admin: adminVault })
+    .instruction();
+}
+
+/**
+ * Makes `next` the operator through the admin multisig: member A proposes and approves, the
+ * founder approves from Phantom, and once the time lock has passed the proposal is executed.
+ * Every run reads the config and the open proposal first, so it is safe to run again: the
+ * first run stops at the founder's approval, a later one executes.
+ */
+async function setOperator(next: PublicKey, stopForFounder: boolean): Promise<'done' | 'waiting'> {
+  const current = await configOperator();
+  if (!current) throw new Error(`No config at ${CONFIG.toBase58()}: run setup first`);
+  if (current.equals(next)) {
+    notes.push(`The operator is already ${next.toBase58()}`);
+    return 'done';
+  }
+  if ([adminVault, settlerVault, founder].some((role) => role.equals(next))) {
+    throw new Error(`${next.toBase58()} is a multisig vault or the founder, not a backend key`);
+  }
+  const info = await admin();
+  let index = await findOpenProposal(connection, info, next);
+  if (index === null) {
+    index = await proposeOnce(info, `update_config: operator ${next.toBase58()}`, [
+      await updateConfigIx({ operator: next }),
+    ]);
+  }
+  let proposal = await readProposal(connection, info.pda, index);
+  if (proposal.state === 'active' && !proposal.approved.includes(memberA.publicKey.toBase58())) {
+    await approve(send, info, index, memberA, deployer, 'member A');
+    proposal = await readProposal(connection, info.pda, index);
+  }
+  if (proposal.state === 'active' && founderSigner) {
+    await approve(send, info, index, founderSigner, founderSigner, 'the founder');
+    proposal = await readProposal(connection, info.pda, index);
+  }
+  if (proposal.state !== 'approved' && proposal.state !== 'executed') {
+    const message =
+      `The operator change waits for the founder: open the admin multisig ${info.pda.toBase58()} ` +
+      `in Squads on devnet and approve transaction ${index} with Phantom ${founder.toBase58()}, ` +
+      `then run this step again after the ${info.timeLock} s time lock`;
+    notes.push(message);
+    console.log(`\n⏸ ${message}\n`);
+    if (stopForFounder) return 'waiting';
+    throw new Error(message);
+  }
+  if (!proposal.approved.includes(founder.toBase58())) {
+    throw new Error(`Transaction ${index} was approved without the founder`);
+  }
+  if (proposal.state === 'approved') {
+    await waitTimeLock(info, index);
+    await execute(connection, send, info, index, memberA, deployer, 'update_config: operator');
+  }
+  const after = await configOperator();
+  if (!after?.equals(next)) {
+    throw new Error(`The config still names ${after?.toBase58()} as operator`);
+  }
+  notes.push(
+    `Operator ${current.toBase58()} → ${next.toBase58()} through the admin multisig ` +
+      `${info.pda.toBase58()}, transaction ${index}, approved by member A and the founder ` +
+      `(${founder.toBase58()}) after the ${info.timeLock} s time lock`,
+  );
+  return 'done';
+}
+
+function newOperator(): PublicKey {
+  const value = process.env.NEW_OPERATOR?.trim();
+  if (!value) throw new Error('Set NEW_OPERATOR to the backend operator key’s public address');
+  return new PublicKey(value);
+}
+
 // --- Main ---------------------------------------------------------------------------------------
 
 console.log(`Stage 3 devnet run (${STEP}), program ${programId.toBase58()} on ${RPC}, tag ${TAG}`);
@@ -1135,14 +1234,23 @@ switch (STEP) {
   case 'verify':
     writeSummary({ verify: await verify() });
     break;
-  case 'all':
+  case 'all': {
     await setUp();
     await run(false);
-    writeSummary({ status: await status(), verify: await verify() });
+    const verified = await verify();
+    // Last, since the script's own operator key creates and locks the pools above.
+    await setOperator(scriptKey('backend-operator').publicKey, false);
+    writeSummary({ status: await status(), verify: verified });
     break;
+  }
+  case 'operator': {
+    const outcome = await setOperator(newOperator(), true);
+    writeSummary({ operatorChange: outcome, status: await status() });
+    break;
+  }
   case 'status':
     writeSummary({ status: await status() });
     break;
   default:
-    throw new Error(`Unknown step ${STEP}: setup, run, finish, verify, all or status`);
+    throw new Error(`Unknown step ${STEP}: setup, run, finish, verify, operator, all or status`);
 }

@@ -477,6 +477,21 @@ the mint is fixed for the life of a Config, so it would need the same build at a
 address, and the run above already covers every instruction with a classic SPL Token mint of the
 same 6 decimals.
 
+### Stage 4: the backend's operator key
+
+In stage 4 the platform's backend creates, locks and closes pools itself, with its own operator key
+(ADR 0015 in the private monorepo). The key becomes the program's operator through `update_config`
+in the admin multisig, and nothing else in the config changes. Run **Stage 3 on devnet** with step
+`operator` and the key's public address in `new_operator`:
+
+1. The first run proposes `update_config` as member A, approves it as member A and stops: the
+   summary names the transaction waiting in the admin multisig.
+2. The founder approves that transaction with Phantom on devnet in the Squads interface.
+3. A run after the 5-minute time lock executes it and reads the config back.
+
+The script's own operator key stops being the operator, so the stage 3 scenarios cannot run again
+on this config. CI runs the same change on a local validator at the end of the `all` step.
+
 ## Security
 
 Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
