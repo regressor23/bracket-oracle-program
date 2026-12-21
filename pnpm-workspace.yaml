@@ -8,3 +8,18 @@ allowBuilds:
   bufferutil: false
   esbuild: true
   utf-8-validate: false
+overrides:
+  # pnpm audit, 21.12.2026: all through @solana/web3.js 1.x in the TypeScript client and the devnet
+  # scripts, not in the program. ws stays within each major; jayson 5 keeps the browser client
+  # web3.js uses and no longer pulls in uuid or stream-json.
+  'ws@>=8.0.0 <8.23.0': ^8.23.2
+  'ws@>=7.0.0 <7.5.14': ^7.5.15
+  'jayson@<5.0.0': ^5.1.0
+  # Development only (lint, tests, Anchor's TypeScript client): within each major, except toml,
+  # whose `parse` Anchor uses unchanged, and minimatch, moved up to what typescript-eslint's next
+  # releases use. bigint-buffer (through @sqds/multisig in the tests) has no fixed release.
+  'cross-spawn@>=7.0.0 <7.1.1': ^7.1.2
+  'minimatch@>=7.0.0 <11.0.8': ^11.0.13
+  'semver@>=7.0.0 <7.8.6': ^7.8.6
+  'vite@>=8.3.0 <8.3.7': ^8.3.7
+  'toml@<5.0.1': ^5.0.1
