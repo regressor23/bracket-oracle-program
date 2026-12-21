@@ -304,6 +304,7 @@ jobs:
             if (d.plannedEntries < 100) fail("only " + d.plannedEntries + " entries");
             if (d.status.operator === d.operator) fail("the operator did not change through the admin multisig");
             if (!d.notes.some((n) => n.startsWith("Operator ") && n.includes("approved by member A and the founder"))) fail("no operator change note");
+            if (!d.status.mintAuthority || d.notes.every((n) => !n.startsWith("Test USDC mint "))) fail("the test mint did not move to the faucet key");
             console.log(d.steps.length + " transactions, " + d.plannedEntries + " entries, roots verified");
           ' "$RUNNER_TEMP/stage3/stage3-all.json"
       - name: Validator log on failure

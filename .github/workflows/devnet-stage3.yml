@@ -11,6 +11,8 @@
 #   operator  stage 4: the backend's key (new_operator) becomes the program's operator through
 #           update_config in the admin multisig. The first run proposes and approves as member A,
 #           then stops for the founder's approval in Squads; a run after the time lock executes it
+#   mint-authority  stage 4, staging only: the test USDC mint goes to new_mint_authority, the
+#           faucet key behind "Get test USDC", which also gets 0.5 SOL from the deployer
 #   status  what exists on chain; changes nothing
 #
 # Needs the DEVNET_DEPLOYER_KEYPAIR repository secret: it pays every fee and rent, and the script's
@@ -24,7 +26,7 @@ on:
       step:
         description: Step to run
         type: choice
-        options: [status, setup, run, finish, verify, operator]
+        options: [status, setup, run, finish, verify, operator, mint-authority]
         default: status
       founder:
         description: The founder's Phantom address (public key), third member of the multisigs
@@ -36,6 +38,10 @@ on:
         default: devnet-1
       new_operator:
         description: For the operator step, the backend operator key's public address
+        type: string
+        default: ''
+      new_mint_authority:
+        description: For the mint-authority step, the faucet key's public address
         type: string
         default: ''
 
@@ -96,6 +102,7 @@ jobs:
           FOUNDER: ${{ inputs.founder }}
           RUN_TAG: ${{ inputs.run_tag }}
           NEW_OPERATOR: ${{ inputs.new_operator }}
+          NEW_MINT_AUTHORITY: ${{ inputs.new_mint_authority }}
         run: |
           set -o pipefail
           DEPLOYER_KEYPAIR="$RUNNER_TEMP/devnet-keys/deployer.json" DEVNET_RPC="$CLUSTER_URL" \

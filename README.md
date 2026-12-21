@@ -499,6 +499,15 @@ Done on 20 December 2026:
 - [Executed](https://explorer.solana.com/tx/32NKANNiCzE2amR9tuVunUEFU5yEuqFchURXdM9Vzp4CxpnzuqQJc4xKUBmjGbfkJokoN7dLu1VQt4xL7GPLz4Xt?cluster=devnet) after the time lock ([run](https://github.com/regressor23/bracket-oracle-program/actions/runs/50642713531)).
 - The operator is now the backend's key `EN558ufT1B9cq982C6WFGZwd2GkRBTuyP7jBotuEDofD`, which then created the first three paid pools of the platform's staging.
 
+### Stage 4: the test USDC faucet
+
+On staging a player gets 50 test USDC a day from a "Get test USDC" button (decision 4 of 15
+December 2026). The platform's API mints them with a faucet key of its own. Run **Stage 3 on devnet**
+with step `mint-authority` and the key's public address in `new_mint_authority`: the deployer, the
+test mint's authority so far, hands the mint to that key and sends it 0.5 SOL for fees and players'
+token accounts. Nothing in the program or its config changes. The step reads the chain first, so it
+is safe to run again; CI runs it at the end of the `all` step.
+
 ## Security
 
 Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md).

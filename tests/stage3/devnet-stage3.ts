@@ -12,6 +12,10 @@
 //           program's operator through `update_config` in the admin multisig. Member A proposes
 //           and approves; the second approval is the founder's, from Phantom; after the time lock
 //           a rerun executes it. Changes nothing else in the config
+//   mint-authority  stage 4, staging only: hands the test USDC mint to NEW_MINT_AUTHORITY, the
+//           key behind the site's "Get test USDC" button (decision 4 of 15.12.2026), and gives that
+//           key 0.5 SOL for fees and token accounts. The deployer, the mint's authority so far,
+//           signs; nothing in the program or its config changes
 //   status  prints what exists on chain, changes nothing
 //
 // Every step reads the chain first and does only what is missing, so a rerun after a failure goes
@@ -1059,6 +1063,7 @@ async function status() {
     upgradeAuthority: (await upgradeAuthority())?.toBase58() ?? null,
     config: (await accountInfo(CONFIG))?.data.length ?? null,
     operator: (await configOperator())?.toBase58() ?? null,
+    mintAuthority: (await mintAuthority())?.toBase58() ?? null,
   };
   for (const spec of [adminSpec, settlerSpec]) {
     const at = multisigPda(spec.createKey.publicKey);
@@ -1212,6 +1217,79 @@ function newOperator(): PublicKey {
   return new PublicKey(value);
 }
 
+// --- Stage 4: the test USDC faucet ---------------------------------------------------------------
+
+/** The SOL the faucet key keeps for fees and new token accounts (≈ 240 accounts). */
+const FAUCET_SOL = LAMPORTS / 2;
+
+/** SPL Token mint: `mint_authority` is a COption<Pubkey>, a 4-byte tag then the key. */
+async function mintAuthority(): Promise<PublicKey | null> {
+  const info = await accountInfo(mint.publicKey);
+  if (!info) throw new Error(`No test USDC mint at ${mint.publicKey.toBase58()}: run setup first`);
+  return info.data.readUInt32LE(0) === 1 ? new PublicKey(info.data.subarray(4, 36)) : null;
+}
+
+/** SPL Token SetAuthority for MintTokens. */
+function setMintAuthority(current: PublicKey, next: PublicKey) {
+  return new TransactionInstruction({
+    programId: TOKEN,
+    keys: [
+      { pubkey: mint.publicKey, isSigner: false, isWritable: true },
+      { pubkey: current, isSigner: true, isWritable: false },
+    ],
+    data: Buffer.concat([Buffer.from([6, 0, 1]), next.toBuffer()]),
+  });
+}
+
+/**
+ * Hands the test mint to the faucet key and funds it. Safe to run again: it reads the mint and
+ * the key's balance first and only does what is missing.
+ */
+async function setFaucet(next: PublicKey) {
+  const current = await mintAuthority();
+  if (current?.equals(next)) {
+    notes.push(`The test USDC mint's authority is already ${next.toBase58()}`);
+  } else {
+    if (!current?.equals(deployer.publicKey)) {
+      throw new Error(
+        `The test mint's authority is ${current?.toBase58() ?? 'none'}, not the deployer`,
+      );
+    }
+    await send(
+      'test USDC mint → faucet key',
+      [setMintAuthority(deployer.publicKey, next)],
+      [deployer],
+    );
+    if (!(await mintAuthority())?.equals(next)) {
+      throw new Error('The mint authority did not change');
+    }
+    notes.push(
+      `Test USDC mint ${mint.publicKey.toBase58()}: authority ${deployer.publicKey.toBase58()} → ${next.toBase58()}`,
+    );
+  }
+  const balance = await withRetry(() => connection.getBalance(next));
+  if (balance < FAUCET_SOL) {
+    await send(
+      'SOL for the faucet key',
+      [
+        SystemProgram.transfer({
+          fromPubkey: deployer.publicKey,
+          toPubkey: next,
+          lamports: FAUCET_SOL - balance,
+        }),
+      ],
+      [deployer],
+    );
+    notes.push(`The faucet key got ${(FAUCET_SOL - balance) / LAMPORTS} SOL from the deployer`);
+  }
+}
+
+function newMintAuthority(): PublicKey {
+  const value = process.env.NEW_MINT_AUTHORITY?.trim();
+  if (!value) throw new Error('Set NEW_MINT_AUTHORITY to the faucet key’s public address');
+  return new PublicKey(value);
+}
+
 // --- Main ---------------------------------------------------------------------------------------
 
 console.log(`Stage 3 devnet run (${STEP}), program ${programId.toBase58()} on ${RPC}, tag ${TAG}`);
@@ -1238,9 +1316,16 @@ switch (STEP) {
     await setUp();
     await run(false);
     const verified = await verify();
-    // Last, since the script's own operator key creates and locks the pools above.
+    // Last, since the script's own operator key creates and locks the pools above, and the
+    // deployer mints the players' test USDC.
     await setOperator(scriptKey('backend-operator').publicKey, false);
+    await setFaucet(scriptKey('faucet').publicKey);
     writeSummary({ status: await status(), verify: verified });
+    break;
+  }
+  case 'mint-authority': {
+    await setFaucet(newMintAuthority());
+    writeSummary({ status: await status() });
     break;
   }
   case 'operator': {
@@ -1252,5 +1337,7 @@ switch (STEP) {
     writeSummary({ status: await status() });
     break;
   default:
-    throw new Error(`Unknown step ${STEP}: setup, run, finish, verify, operator, all or status`);
+    throw new Error(
+      `Unknown step ${STEP}: setup, run, finish, verify, operator, mint-authority, all or status`,
+    );
 }
