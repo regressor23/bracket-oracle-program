@@ -271,3 +271,69 @@ export async function findOpenProposal(
   }
   return null;
 }
+
+/**
+ * Proposes a change of members in one transaction sent by a member who may initiate: each pair
+ * adds a member with every permission and removes another. Returns the transaction index.
+ */
+export async function proposeMemberSwap(
+  connection: Connection,
+  send: Send,
+  info: MultisigInfo,
+  proposer: Keypair,
+  rentPayer: Keypair,
+  add: PublicKey,
+  remove: PublicKey,
+): Promise<bigint> {
+  const current = await readMultisig(connection, info.pda);
+  const index = current.transactionIndex + 1n;
+  await send(
+    `Squads: propose member ${add.toBase58()} in place of ${remove.toBase58()} as transaction ${index}`,
+    [
+      multisig.instructions.configTransactionCreate({
+        multisigPda: info.pda,
+        transactionIndex: index,
+        creator: proposer.publicKey,
+        rentPayer: rentPayer.publicKey,
+        actions: [
+          { __kind: 'AddMember', newMember: { key: add, permissions: Permissions.all() } },
+          { __kind: 'RemoveMember', oldMember: remove },
+        ],
+        programId: SQUADS_PROGRAM,
+      }),
+      multisig.instructions.proposalCreate({
+        multisigPda: info.pda,
+        creator: proposer.publicKey,
+        rentPayer: rentPayer.publicKey,
+        transactionIndex: index,
+        programId: SQUADS_PROGRAM,
+      }),
+    ],
+    [rentPayer, proposer],
+  );
+  return index;
+}
+
+/** Executes an approved config transaction (members, threshold, time lock). */
+export async function executeConfig(
+  send: Send,
+  info: MultisigInfo,
+  index: bigint,
+  member: Keypair,
+  rentPayer: Keypair,
+  what: string,
+) {
+  await send(
+    `Squads: execute config transaction ${index} — ${what}`,
+    [
+      multisig.instructions.configTransactionExecute({
+        multisigPda: info.pda,
+        transactionIndex: index,
+        member: member.publicKey,
+        rentPayer: rentPayer.publicKey,
+        programId: SQUADS_PROGRAM,
+      }),
+    ],
+    [rentPayer, member],
+  );
+}
