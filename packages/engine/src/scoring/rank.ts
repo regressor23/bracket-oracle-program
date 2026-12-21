@@ -8,6 +8,9 @@ import type { Tenths } from './score.js';
  *
  * The tie-break applies once the actual number of maps is known, that is when the round is
  * complete; before that, equal points share a place.
+ *
+ * An entry paid on chain without a bracket (ADR 0016 addendum) ranks after every bracket, even
+ * one with 0 points and no tie-break, at any time; such entries share the last places.
  */
 
 export interface RankInput {
@@ -15,6 +18,8 @@ export interface RankInput {
   points: Tenths;
   /** The player's total maps, or null when not answered. */
   tiebreak: number | null;
+  /** True for an entry paid on chain without a bracket; it scores 0 and ranks last. */
+  unbound?: boolean;
 }
 
 export interface RankedEntry extends RankInput {
@@ -37,6 +42,9 @@ export function rankEntries(
   const tiebreakKey = (d: number | null) =>
     actualMaps === null ? 0 : d === null ? Number.POSITIVE_INFINITY : d;
   const compare = (a: (typeof withDistance)[number], b: (typeof withDistance)[number]) => {
+    const unboundA = a.unbound === true;
+    const unboundB = b.unbound === true;
+    if (unboundA !== unboundB) return unboundA ? 1 : -1;
     if (a.points !== b.points) return b.points - a.points;
     const x = tiebreakKey(a.distance);
     const y = tiebreakKey(b.distance);

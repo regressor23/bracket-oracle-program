@@ -82,7 +82,8 @@ Commands:
                        Recompute what a public pool pays from its ranked entries:
                        { "entryAmount": "<USDC base units>", "rakeBps": 1000,
                          "actualMaps": total maps of the round or null,
-                         "entries": [{ "id", "wallet", "points", "tiebreak" }],
+                         "entries": [{ "id", "wallet", "points", "tiebreak",
+                                       "unbound": true for an entry without a bracket }],
                          "pool": optional pool address, to print the payouts root,
                          "root": optional published root to compare }`;
 
@@ -413,13 +414,19 @@ function describePoolPayouts(input: PoolPayoutsInput): { lines: string[]; issues
     wallet: string;
     points: number;
     tiebreak: number | null;
+    unbound?: boolean;
   }[];
   const entryAmount = BigInt(input.entryAmount);
   const total = entryAmount * BigInt(entries.length);
   const { rake } = splitRake(total, input.rakeBps);
   const places = publicPoolPlaces(entries.length, entryAmount, input.rakeBps);
   const ranked = rankEntries(
-    entries.map(({ id, points, tiebreak }) => ({ id, points, tiebreak })),
+    entries.map(({ id, points, tiebreak, unbound }) => ({
+      id,
+      points,
+      tiebreak,
+      unbound: unbound === true,
+    })),
     actualMaps,
   );
   const walletOf = new Map(entries.map((e) => [e.id, e.wallet]));

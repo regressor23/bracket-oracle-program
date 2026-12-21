@@ -7,4 +7,4 @@ export * from './roots/index.js';
 export * from './payouts/index.js';
 
 /** Bumped whenever scoring or hashing output can change. Recorded next to every published root. */
-export const ENGINE_VERSION = '0.11.0';
+export const ENGINE_VERSION = '0.12.0';

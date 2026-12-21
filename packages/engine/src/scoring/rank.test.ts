@@ -43,6 +43,17 @@ describe('rankEntries', () => {
     expect(places(ranked)).toEqual(['answered 1', 'empty 2', 'lower 3']);
   });
 
+  it('ranks entries without a bracket after every bracket, before and after the round ends', () => {
+    const entries = [
+      { id: 'u1', points: 0, tiebreak: null, unbound: true },
+      { id: 'zero', points: 0, tiebreak: null },
+      { id: 'u2', points: 0, tiebreak: null, unbound: true },
+      { id: 'some', points: 100, tiebreak: 39 },
+    ];
+    expect(places(rankEntries(entries, 39))).toEqual(['some 1', 'zero 2', 'u1 3-4', 'u2 3-4']);
+    expect(places(rankEntries(entries))).toEqual(['some 1', 'zero 2', 'u1 3-4', 'u2 3-4']);
+  });
+
   it('shares places when points and distance are equal', () => {
     const ranked = rankEntries(
       [

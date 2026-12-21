@@ -211,6 +211,78 @@
         }
       ],
       "root": "9bc3f86b80c9cd4ca91f6dfaf64f3fcaef5f384ef8229d094369471cd7dab8c2"
+    },
+    {
+      "name": "two brackets and two entries without a bracket",
+      "leaves": [
+        {
+          "contest": "ti-2026-bracket",
+          "entry": "226YKtH3xAQbjVaQTzMQv6TsoMKMKm3gc3iSdxeYBwjz",
+          "wallet": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+          "revision": 0,
+          "prediction": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "contest": "ti-2026-bracket",
+          "entry": "entry-1",
+          "wallet": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+          "revision": 2,
+          "prediction": "e08ebb23ee30f4a017586afea54433c2fd8c5e778e1a154916d4b23f1985a94d"
+        },
+        {
+          "contest": "ti-2026-bracket",
+          "entry": "ALwxvgoLjXZTpLY6Vu49Jc3wStdJSBa1th5vTgDkU8BA",
+          "wallet": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+          "revision": 0,
+          "prediction": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "contest": "ti-2026-bracket",
+          "entry": "entry-3",
+          "wallet": "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T",
+          "revision": 1,
+          "prediction": "36e02e4e073006d42ff768d786251aec9a4c8c30b8aa2f62cdcb1624eccbd8f9"
+        }
+      ],
+      "tree": [
+        {
+          "entry": "226YKtH3xAQbjVaQTzMQv6TsoMKMKm3gc3iSdxeYBwjz",
+          "bytes": "{\"contest\":\"ti-2026-bracket\",\"entry\":\"226YKtH3xAQbjVaQTzMQv6TsoMKMKm3gc3iSdxeYBwjz\",\"kind\":\"entry\",\"prediction\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revision\":0,\"wallet\":\"9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM\"}",
+          "hash": "784e93903605fbe740232c572df55fa1bde299c284c3701f5ab1698243e8039d",
+          "proof": [
+            "984902f606db9e3983bd541718daa8ed154435eb7228b4a29d454d6a63379186",
+            "1dbf82762232a332f07223b2360301874da14f1d8f703f6df267c0cff38986ff"
+          ]
+        },
+        {
+          "entry": "ALwxvgoLjXZTpLY6Vu49Jc3wStdJSBa1th5vTgDkU8BA",
+          "bytes": "{\"contest\":\"ti-2026-bracket\",\"entry\":\"ALwxvgoLjXZTpLY6Vu49Jc3wStdJSBa1th5vTgDkU8BA\",\"kind\":\"entry\",\"prediction\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revision\":0,\"wallet\":\"7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU\"}",
+          "hash": "984902f606db9e3983bd541718daa8ed154435eb7228b4a29d454d6a63379186",
+          "proof": [
+            "784e93903605fbe740232c572df55fa1bde299c284c3701f5ab1698243e8039d",
+            "1dbf82762232a332f07223b2360301874da14f1d8f703f6df267c0cff38986ff"
+          ]
+        },
+        {
+          "entry": "entry-1",
+          "bytes": "{\"contest\":\"ti-2026-bracket\",\"entry\":\"entry-1\",\"kind\":\"entry\",\"prediction\":\"e08ebb23ee30f4a017586afea54433c2fd8c5e778e1a154916d4b23f1985a94d\",\"revision\":2,\"wallet\":\"7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU\"}",
+          "hash": "e3e8572df8bb59e3a8e4597c2c9bfd66c86291739d4aa89603aacaba000c6d89",
+          "proof": [
+            "fc9813c97300e026e988c54131a379cf108e96312bf95460a7beea1559d6ac36",
+            "131ed6053dbf8fe51079f94d97fef8eab05a422ef3fd838fb4a41f0f760459c2"
+          ]
+        },
+        {
+          "entry": "entry-3",
+          "bytes": "{\"contest\":\"ti-2026-bracket\",\"entry\":\"entry-3\",\"kind\":\"entry\",\"prediction\":\"36e02e4e073006d42ff768d786251aec9a4c8c30b8aa2f62cdcb1624eccbd8f9\",\"revision\":1,\"wallet\":\"4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T\"}",
+          "hash": "fc9813c97300e026e988c54131a379cf108e96312bf95460a7beea1559d6ac36",
+          "proof": [
+            "e3e8572df8bb59e3a8e4597c2c9bfd66c86291739d4aa89603aacaba000c6d89",
+            "131ed6053dbf8fe51079f94d97fef8eab05a422ef3fd838fb4a41f0f760459c2"
+          ]
+        }
+      ],
+      "root": "bcd8149b8752420d22c1fbe702e729f7c13c6e4371e897f8a47223a90c43cef1"
     }
   ]
 }

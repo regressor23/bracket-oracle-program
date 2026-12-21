@@ -31,6 +31,22 @@ const files: Record<string, string> = {
   'pool-wrong.json': JSON.stringify({ ...pool, root: '0'.repeat(64) }),
   'pool-tied.json': JSON.stringify({ ...pool, actualMaps: null }),
   'pool-small.json': JSON.stringify({ ...pool, entries: entries.slice(0, 4) }),
+  // B's bracket has no points and no tie-break; eight entries were paid past the site, with no
+  // bracket at all (ADR 0016 addendum). They rank after B, so B alone takes second place.
+  'pool-unbound.json': JSON.stringify({
+    ...pool,
+    entries: [
+      { id: 'e0', wallet: A, points: 900, tiebreak: 20 },
+      { id: 'e1', wallet: B, points: 0, tiebreak: null },
+      ...Array.from({ length: 8 }, (_, i) => ({
+        id: `u${i}`,
+        wallet: C,
+        points: 0,
+        tiebreak: null,
+        unbound: true,
+      })),
+    ],
+  }),
 };
 const read = async (path: string) => {
   const content = files[path];
@@ -59,6 +75,20 @@ describe('verify pool-payouts', () => {
       `  ${A} 29260000`,
       `  ${B} 7870000`,
       `  ${C} 7870000`,
+    ]);
+  });
+
+  it('ranks entries without a bracket after every bracket', async () => {
+    const result = await run(['pool-payouts', 'pool-unbound.json'], read);
+    expect(result.code).toBe(0);
+    const root = payoutsRoot([
+      { pool: POOL, wallet: A, amount: '29260000' },
+      { pool: POOL, wallet: B, amount: '15740000' },
+    ]).root;
+    expect(result.stdout.split('\n').slice(2)).toEqual([
+      `  ${A} 29260000`,
+      `  ${B} 15740000`,
+      `payouts root ${root}`,
     ]);
   });
 
