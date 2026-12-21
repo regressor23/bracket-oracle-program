@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { sha256Hex } from '../hash.js';
-import { entriesRoot, entryLeafBytes, entryProof, type EntryLeaf } from './entries.js';
+import {
+  NO_PREDICTION,
+  entriesRoot,
+  entryLeafBytes,
+  entryLeafSchema,
+  entryProof,
+  isUnboundLeaf,
+  unboundEntryLeaf,
+  type EntryLeaf,
+} from './entries.js';
 import {
   EMPTY_ROOT,
   MerkleError,
@@ -111,6 +120,36 @@ describe('entriesRoot', () => {
     const changed = { ...leaf('b'), prediction: sha256Hex('another bracket') };
     expect(entriesRoot([leaf('a'), changed]).root).not.toBe(before);
     expect(entriesRoot([leaf('a'), { ...leaf('b'), revision: 2 }]).root).not.toBe(before);
+  });
+
+  it('takes an entry paid without a bracket: revision 0 and the all-zero hash', () => {
+    const unbound = unboundEntryLeaf({
+      contest: 'c',
+      entry: 'ALwxvgoLjXZTpLY6Vu49Jc3wStdJSBa1th5vTgDkU8BA',
+      wallet: 'EigmdisgqPwCKSqdeLsvuWboEkNag7MTx4ekPH5gzGsX',
+    });
+    expect(unbound).toMatchObject({ revision: 0, prediction: NO_PREDICTION });
+    expect(isUnboundLeaf(unbound)).toBe(true);
+    expect(isUnboundLeaf(leaf('a'))).toBe(false);
+    expect(new TextDecoder().decode(entryLeafBytes(unbound))).toBe(
+      '{"contest":"c","entry":"ALwxvgoLjXZTpLY6Vu49Jc3wStdJSBa1th5vTgDkU8BA","kind":"entry",' +
+        `"prediction":"${NO_PREDICTION}","revision":0,` +
+        '"wallet":"EigmdisgqPwCKSqdeLsvuWboEkNag7MTx4ekPH5gzGsX"}',
+    );
+    const root = entriesRoot([leaf('a'), unbound]);
+    expect(root.leaves).toHaveLength(2);
+    const proof = entryProof(root, unbound.entry);
+    expect(verifyProof(proof.hash, proof.proof, root.root)).toBe(true);
+  });
+
+  it('refuses revision 0 with a real hash, and the zero hash with a real revision', () => {
+    expect(() => entriesRoot([{ ...leaf('a'), revision: 0 }])).toThrow(
+      /^leaf 0: revision: revision 0 goes with the all-zero prediction hash/,
+    );
+    expect(() => entriesRoot([{ ...leaf('a'), prediction: NO_PREDICTION }])).toThrow(
+      /^leaf 0: revision: /,
+    );
+    expect(entryLeafSchema.safeParse({ ...leaf('a'), revision: -1 }).success).toBe(false);
   });
 
   it('refuses duplicate entries, mixed contests and malformed leaves', () => {

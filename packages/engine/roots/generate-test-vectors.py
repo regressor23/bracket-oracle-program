@@ -69,6 +69,23 @@ def leaf(i, revision):
     }
 
 
+def unbound(i):
+    """An entry paid on chain past the site, without a bracket (ADR 0016 addendum)."""
+    return {
+        "contest": "ti-2026-bracket",
+        "entry": ENTRY_ACCOUNTS[i - 1],
+        "wallet": WALLETS[i - 1],
+        "revision": 0,
+        "prediction": "0" * 64,
+    }
+
+
+ENTRY_ACCOUNTS = [
+    "ALwxvgoLjXZTpLY6Vu49Jc3wStdJSBa1th5vTgDkU8BA",
+    "226YKtH3xAQbjVaQTzMQv6TsoMKMKm3gc3iSdxeYBwjz",
+]
+
+
 cases = []
 for name, leaves in [
     ("no entries", []),
@@ -76,6 +93,7 @@ for name, leaves in [
     ("two entries", [leaf(2, 1), leaf(1, 3)]),
     ("three entries: the odd hash moves up", [leaf(3, 2), leaf(1, 1), leaf(2, 1)]),
     ("five entries, given out of order", [leaf(4, 1), leaf(2, 5), leaf(5, 2), leaf(1, 1), leaf(3, 1)]),
+    ("two brackets and two entries without a bracket", [unbound(2), leaf(1, 2), unbound(1), leaf(3, 1)]),
 ]:
     ordered = sorted(leaves, key=lambda l: l["entry"])
     hashed = [leaf_hash(l) for l in ordered]

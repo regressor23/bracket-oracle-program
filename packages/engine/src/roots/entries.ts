@@ -11,19 +11,48 @@ import { leafHash, merkleProof, merkleTree, MerkleError, type MerkleTree } from 
  *
  * A leaf is the canonical JSON of `{ kind: "entry", contest, entry, wallet, revision,
  * prediction }`, hashed as a merkle leaf. Leaves are sorted by entry id, which is unique.
+ *
+ * A paid pool's root covers every entry the program holds, and anyone may call `enter` directly,
+ * past the platform's site. Such an entry has no prediction: its leaf names the `Entry` account
+ * as `entry`, the paying wallet as `wallet`, revision 0 and the all-zero hash (ADR 0016
+ * addendum, 21 December 2026). It scores 0 and ranks after every bracket.
  */
 
-export const entryLeafSchema = z.strictObject({
-  contest: entityIdSchema,
-  entry: entityIdSchema,
-  /** The Solana address that signed the prediction, base58. */
-  wallet: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'a base58 Solana address'),
-  /** The saved revision that counts: the last one before lock. */
-  revision: z.int().min(1),
-  /** SHA-256 of the prediction document's canonical JSON, the hash the wallet signed. */
-  prediction: z.string().regex(/^[0-9a-f]{64}$/, '64 lowercase hex characters'),
-});
+/** The `prediction` of an entry without a bracket: no document was signed. */
+export const NO_PREDICTION = '0'.repeat(64);
+
+export const entryLeafSchema = z
+  .strictObject({
+    contest: entityIdSchema,
+    entry: entityIdSchema,
+    /** The Solana address that signed the prediction (or paid, without one), base58. */
+    wallet: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'a base58 Solana address'),
+    /** The saved revision that counts: the last one before lock; 0 for an entry without one. */
+    revision: z.int().min(0),
+    /** SHA-256 of the prediction document's canonical JSON, the hash the wallet signed. */
+    prediction: z.string().regex(/^[0-9a-f]{64}$/, '64 lowercase hex characters'),
+  })
+  .refine((leaf) => (leaf.revision === 0) === (leaf.prediction === NO_PREDICTION), {
+    message: 'revision 0 goes with the all-zero prediction hash, and only with it',
+    path: ['revision'],
+  });
 export type EntryLeaf = z.infer<typeof entryLeafSchema>;
+
+/** The leaf of an entry paid on chain without a bracket. */
+export function unboundEntryLeaf(input: {
+  contest: string;
+  /** The `Entry` account, base58. */
+  entry: string;
+  /** The wallet that paid, base58. */
+  wallet: string;
+}): EntryLeaf {
+  return entryLeafSchema.parse({ ...input, revision: 0, prediction: NO_PREDICTION });
+}
+
+/** Whether a leaf is an entry without a bracket. */
+export function isUnboundLeaf(leaf: EntryLeaf): boolean {
+  return leaf.revision === 0;
+}
 
 /** The exact bytes of a leaf: canonical JSON with `kind` set, UTF-8 encoded. */
 export function entryLeafBytes(leaf: EntryLeaf): Uint8Array {

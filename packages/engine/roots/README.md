@@ -48,10 +48,28 @@ A leaf is the canonical JSON (sorted keys, no whitespace, UTF-8) of:
 unique within a contest; a root covers exactly one contest. Entries without a saved prediction have
 no leaf.
 
+**Entries without a bracket (engine 0.12.0).** A paid pool's root covers every `Entry` account the
+program holds, and anyone may call `enter` directly, past the site. Such an entry has no prediction,
+so its leaf is:
+
+```json
+{
+  "contest": "<the round>",
+  "entry": "<the Entry account, base58>",
+  "kind": "entry",
+  "prediction": "0000000000000000000000000000000000000000000000000000000000000000",
+  "revision": 0,
+  "wallet": "<the wallet that paid, base58>"
+}
+```
+
+Revision 0 comes only with the all-zero hash, and the all-zero hash only with revision 0. Such an
+entry scores 0 and ranks after every bracket, even one with 0 points and no tie-break.
+
 ## Test vectors
 
-`test-vectors.json` lists five cases (no entries, one, two, three and five) with every leaf's
-bytes, hash and proof, and the root. `generate-test-vectors.py` builds the file with Python's
+`test-vectors.json` lists six cases (no entries, one, two, three and five, and two brackets with
+two entries without a bracket) with every leaf's bytes, hash and proof, and the root. `generate-test-vectors.py` builds the file with Python's
 standard library alone, and the engine's tests check that the engine reproduces it.
 
 ```bash

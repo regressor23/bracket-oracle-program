@@ -85,6 +85,11 @@ A $5 pool of 100 entries pays $134.76 for first place and $9.41 for twentieth.
 node packages/verify/dist/cli.js pool-payouts pool.json   # ranked entries → places → payouts root
 ```
 
+**Entries without a bracket** (engine 0.12.0). Anyone may call `enter` directly, past the site, so
+a paid pool's entries root covers every `Entry` account in the pool. An entry with no bracket has a
+leaf with revision 0 and the all-zero prediction hash, scores 0 and ranks after every bracket
+([leaf format](packages/engine/roots/README.md)). In `pool-payouts`, mark it `"unbound": true`.
+
 Status: stage 3 in progress since 2 December 2026. All fourteen instructions are in place, fuzzed
 and built verifiably, and three AI-model code reviews have read the program (there is no external
 audit yet, so the program enforces hard limits and timeout refunds); their findings and the

@@ -23,7 +23,7 @@ describe('entries root memo', () => {
       entry,
       wallet: '11111111111111111111111111111111',
       revision: i + 1,
-      prediction: String(i).repeat(64),
+      prediction: String(i + 1).repeat(64),
     }));
     const computed = entriesRoot(leaves);
     const text = entriesRootMemo({ contest: 'c1', root: computed.root, count: 2 });
