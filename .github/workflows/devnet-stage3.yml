@@ -13,6 +13,9 @@
 #           then stops for the founder's approval in Squads; a run after the time lock executes it
 #   mint-authority  stage 4, staging only: the test USDC mint goes to new_mint_authority, the
 #           faucet key behind "Get test USDC", which also gets 0.5 SOL from the deployer
+#   settler-member  stage 4: new_settler_member, the worker's key that proposes settle, takes
+#           member A's place in the settler multisig. The first run proposes and approves as
+#           member A, then stops for the founder's approval in Squads; a rerun executes it
 #   status  what exists on chain; changes nothing
 #
 # Needs the DEVNET_DEPLOYER_KEYPAIR repository secret: it pays every fee and rent, and the script's
@@ -26,7 +29,7 @@ on:
       step:
         description: Step to run
         type: choice
-        options: [status, setup, run, finish, verify, operator, mint-authority]
+        options: [status, setup, run, finish, verify, operator, mint-authority, settler-member]
         default: status
       founder:
         description: The founder's Phantom address (public key), third member of the multisigs
@@ -42,6 +45,10 @@ on:
         default: ''
       new_mint_authority:
         description: For the mint-authority step, the faucet key's public address
+        type: string
+        default: ''
+      new_settler_member:
+        description: For the settler-member step, the worker settler key's public address
         type: string
         default: ''
 
@@ -103,6 +110,7 @@ jobs:
           RUN_TAG: ${{ inputs.run_tag }}
           NEW_OPERATOR: ${{ inputs.new_operator }}
           NEW_MINT_AUTHORITY: ${{ inputs.new_mint_authority }}
+          NEW_SETTLER_MEMBER: ${{ inputs.new_settler_member }}
         run: |
           set -o pipefail
           DEPLOYER_KEYPAIR="$RUNNER_TEMP/devnet-keys/deployer.json" DEVNET_RPC="$CLUSTER_URL" \

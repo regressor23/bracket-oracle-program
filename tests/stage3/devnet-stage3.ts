@@ -16,6 +16,11 @@
 //           key behind the site's "Get test USDC" button (decision 4 of 15.12.2026), and gives that
 //           key 0.5 SOL for fees and token accounts. The deployer, the mint's authority so far,
 //           signs; nothing in the program or its config changes
+//   settler-member  stage 4 (ADR 0015, section 3): NEW_SETTLER_MEMBER, the worker's key that
+//           proposes settle, takes member A's place in the settler multisig with every
+//           permission. Member A proposes and approves the config transaction; the second approval
+//           is the founder's, from Phantom; a rerun executes it as member B. The threshold stays
+//           2 of 3. Afterwards scenario 1 (`run`, `finish`) no longer signs as member A there
 //   status  prints what exists on chain, changes nothing
 //
 // Every step reads the chain first and does only what is missing, so a rerun after a failure goes
@@ -26,8 +31,9 @@
 //     stage3/devnet-stage3.ts <step>        (from tests/, after the program build)
 //
 // FOUNDER_KEYPAIR (local validator only) signs as the founder, so CI runs everything unattended.
-// NEW_OPERATOR is the backend's public key for the operator step; in the `all` step on a local
-// validator a key of the script stands in for it.
+// NEW_OPERATOR is the backend's public key for the operator step, NEW_SETTLER_MEMBER the worker's
+// for the settler-member step; in the `all` step on a local validator keys of the script stand in
+// for them.
 // ADMIN_TIMELOCK_SECONDS sets the admin multisig's time lock (300 on devnet). ROOT_TIMEOUT=skip
 // leaves scenario 5 at its refused early void instead of waiting the 30 minutes.
 
@@ -62,9 +68,11 @@ import {
   approve,
   ensureMultisig,
   execute,
+  executeConfig,
   findOpenProposal,
   multisigPda,
   propose,
+  proposeMemberSwap,
   readMultisig,
   readProposal,
   timeLockLeft,
@@ -1217,6 +1225,89 @@ function newOperator(): PublicKey {
   return new PublicKey(value);
 }
 
+// --- Stage 4: the worker's key in the settler multisig --------------------------------------------
+
+/**
+ * ADR 0015, section 3: the worker's key takes member A's place in the settler multisig, with every
+ * permission, so the worker proposes, approves and executes settle with the founder's approval as
+ * the second vote. The config transaction needs the founder too.
+ */
+async function setSettlerMember(
+  next: PublicKey,
+  stopForFounder: boolean,
+): Promise<'done' | 'waiting'> {
+  const info = await settler();
+  const has = (key: PublicKey) => info.members.includes(key.toBase58());
+  if (has(next) && !has(memberA.publicKey)) {
+    notes.push(`The settler multisig already has ${next.toBase58()} in member A's place`);
+    return 'done';
+  }
+  if (
+    [adminVault, settlerVault, founder, memberA.publicKey, memberB.publicKey, deployer.publicKey]
+      .concat([operator.publicKey])
+      .some((role) => role.equals(next))
+  ) {
+    throw new Error(`${next.toBase58()} is already a role of the program, not the worker's key`);
+  }
+  let index = await findOpenProposal(connection, info, next);
+  if (index === null) {
+    index = await proposeMemberSwap(
+      connection,
+      send,
+      info,
+      memberA,
+      deployer,
+      next,
+      memberA.publicKey,
+    );
+  }
+  let proposal = await readProposal(connection, info.pda, index);
+  if (proposal.state === 'active' && !proposal.approved.includes(memberA.publicKey.toBase58())) {
+    await approve(send, info, index, memberA, deployer, 'member A');
+    proposal = await readProposal(connection, info.pda, index);
+  }
+  if (proposal.state === 'active' && founderSigner) {
+    await approve(send, info, index, founderSigner, founderSigner, 'the founder');
+    proposal = await readProposal(connection, info.pda, index);
+  }
+  if (proposal.state !== 'approved' && proposal.state !== 'executed') {
+    const message =
+      `The settler member change waits for the founder: open the settler multisig ` +
+      `${info.pda.toBase58()} in Squads on devnet and approve transaction ${index} with Phantom ` +
+      `${founder.toBase58()}, then run this step again`;
+    notes.push(message);
+    console.log(`\n⏸ ${message}\n`);
+    if (stopForFounder) return 'waiting';
+    throw new Error(message);
+  }
+  if (!proposal.approved.includes(founder.toBase58())) {
+    throw new Error(`Transaction ${index} was approved without the founder`);
+  }
+  if (proposal.state === 'approved') {
+    // Member B executes: member A leaves the multisig with this transaction.
+    await executeConfig(send, info, index, memberB, deployer, `member ${next.toBase58()} for A`);
+  }
+  const after = await settler();
+  const want = [memberB.publicKey, next, founder].map((k) => k.toBase58()).sort();
+  if (JSON.stringify([...after.members].sort()) !== JSON.stringify(want) || after.threshold !== 2) {
+    throw new Error(
+      `The settler multisig is ${after.threshold} of [${after.members.join(', ')}], not 2 of [${want.join(', ')}]`,
+    );
+  }
+  notes.push(
+    `Settler member A ${memberA.publicKey.toBase58()} → ${next.toBase58()} in the settler ` +
+      `multisig ${info.pda.toBase58()}, transaction ${index}, approved by member A and the ` +
+      `founder (${founder.toBase58()}); still 2 of 3`,
+  );
+  return 'done';
+}
+
+function newSettlerMember(): PublicKey {
+  const value = process.env.NEW_SETTLER_MEMBER?.trim();
+  if (!value) throw new Error('Set NEW_SETTLER_MEMBER to the worker settler key’s public address');
+  return new PublicKey(value);
+}
+
 // --- Stage 4: the test USDC faucet ---------------------------------------------------------------
 
 /** The SOL the faucet key keeps for fees and new token accounts (≈ 240 accounts). */
@@ -1320,6 +1411,7 @@ switch (STEP) {
     // deployer mints the players' test USDC.
     await setOperator(scriptKey('backend-operator').publicKey, false);
     await setFaucet(scriptKey('faucet').publicKey);
+    await setSettlerMember(scriptKey('settler-member').publicKey, false);
     writeSummary({ status: await status(), verify: verified });
     break;
   }
@@ -1333,11 +1425,16 @@ switch (STEP) {
     writeSummary({ operatorChange: outcome, status: await status() });
     break;
   }
+  case 'settler-member': {
+    const outcome = await setSettlerMember(newSettlerMember(), true);
+    writeSummary({ settlerMemberChange: outcome, status: await status() });
+    break;
+  }
   case 'status':
     writeSummary({ status: await status() });
     break;
   default:
     throw new Error(
-      `Unknown step ${STEP}: setup, run, finish, verify, operator, mint-authority, all or status`,
+      `Unknown step ${STEP}: setup, run, finish, verify, operator, mint-authority, settler-member, all or status`,
     );
 }
