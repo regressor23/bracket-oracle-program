@@ -310,6 +310,26 @@ jobs:
             if (!d.notes.some((n) => n.startsWith("Settler member A ") && n.includes("approved by member A and the founder"))) fail("no settler member change note");
             console.log(d.steps.length + " transactions, " + d.plannedEntries + " entries, roots verified");
           ' "$RUNNER_TEMP/stage3/stage3-all.json"
+      - name: Report the players' test USDC for a pool (pool-entries, report only)
+        working-directory: tests
+        env:
+          RUN_TAG: ci
+          STAGE3_PAUSE_MS: 0
+          POOL_ENTRY_WALLETS: 0
+        run: |
+          POOL=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pools.S5' "$RUNNER_TEMP/stage3/stage3-all.json")
+          DEPLOYER_KEYPAIR="$KEYS/deployer.json" FOUNDER_KEYPAIR="$KEYS/founder.json" POOL="$POOL" \
+            DEVNET_RPC="$RPC" EXPLORER_CLUSTER=custom STAGE3_OUT="$RUNNER_TEMP/stage3" \
+            node --experimental-strip-types stage3/devnet-stage3.ts pool-entries
+          node -e '
+            const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const fail = (m) => { console.error(m); process.exit(1); };
+            const e = d.poolEntries;
+            if (!e || e.balances.length !== 26) fail("no balances: " + JSON.stringify(e));
+            if (d.steps.length !== 0) fail("report only, yet it sent " + d.steps.length);
+            if (e.balances.filter((b) => b.entered).length !== 12) fail("S5 holds 12 of the players");
+            console.log(e.balances.filter((b) => BigInt(b.usdc) > 0n).length + " players hold test USDC");
+          ' "$RUNNER_TEMP/stage3/stage3-pool-entries.json"
       - name: Validator log on failure
         if: failure()
         run: tail -n 200 "$RUNNER_TEMP/validator.log" || true
