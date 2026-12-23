@@ -21,6 +21,11 @@
 //           permission. Member A proposes and approves the config transaction; the second approval
 //           is the founder's, from Phantom; a rerun executes it as member B. The threshold stays
 //           2 of 3. Afterwards scenario 1 (`run`, `finish`) no longer signs as member A there
+//   pool-entries  stage 4 acceptance (#149 in the monorepo), staging only: the script's players
+//           (their test USDC is what this run refunded and paid them) enter POOL, a paid pool of
+//           the backend, directly in the program until POOL_ENTRY_WALLETS of them are in it (9 by
+//           default; 0 only reports). The deployer pays fees and rent. The backend sees entries
+//           without a bracket: 0 points, ranked last. Nothing is sent unless enough players can
 //   status  prints what exists on chain, changes nothing
 //
 // Every step reads the chain first and does only what is missing, so a rerun after a failure goes
@@ -1381,6 +1386,83 @@ function newMintAuthority(): PublicKey {
   return new PublicKey(value);
 }
 
+// --- Stage 4: entries without a bracket for the acceptance round (#149) -------------------------
+
+/**
+ * Wallets of the script that enter a staging pool by default: with the founder's own wallet, the
+ * pool reaches the program's 10 players and locks with a root instead of being voided.
+ */
+const POOL_ENTRY_WALLETS = Number(process.env.POOL_ENTRY_WALLETS ?? 9);
+
+/**
+ * Has the script's players (stage 3 keys, holding what the run refunded and paid them) enter a
+ * paid pool of the backend directly in the program, one entry each: the backend sees entries
+ * without a bracket (ADR 0016 addendum), 0 points, ranked last. With POOL_ENTRY_WALLETS=0 it only
+ * reports the pool and the players' test USDC. All or nothing: if too few players hold the entry,
+ * nothing is sent.
+ */
+async function poolEntries(): Promise<Record<string, unknown>> {
+  const value = process.env.POOL?.trim();
+  if (!value) throw new Error('Set POOL to the address of the pool to enter');
+  const pool = new PublicKey(value);
+  const accounts = program.account as unknown as Record<
+    string,
+    { fetch(at: PublicKey): Promise<Record<string, unknown>> }
+  >;
+  const read = async () => {
+    const raw = await withRetry(() => accounts.pool!.fetch(pool));
+    const big = (v: unknown) => BigInt((v as { toString(): string }).toString());
+    return {
+      status: Object.keys(raw.status as object)[0] as PoolStatus,
+      entryAmount: big(raw.entryAmount),
+      lockAt: Number(big(raw.lockAt)),
+      entryCount: Number(raw.entryCount),
+      playerCount: Number(raw.playerCount),
+    };
+  };
+  const before = await read();
+  const balances: { player: number; wallet: string; usdc: bigint; entered: boolean }[] = [];
+  for (let n = 0; n < players.length; n++) {
+    const wallet = player(n).publicKey;
+    balances.push({
+      player: n,
+      wallet: wallet.toBase58(),
+      usdc: (await exists(ata(wallet))) ? await tokenBalance(ata(wallet)) : 0n,
+      entered: await exists(entryAddress(pool, wallet, 0)),
+    });
+  }
+  const already = balances.filter((b) => b.entered).length;
+  const able = balances.filter((b) => !b.entered && b.usdc >= before.entryAmount);
+  const wanted = Math.max(0, POOL_ENTRY_WALLETS - already);
+  console.log(
+    `Pool ${pool.toBase58()}: ${before.status}, entry ${usdc(before.entryAmount)}, ` +
+      `${before.playerCount} players; ${already} of the script's players in it, ${able.length} more can enter`,
+  );
+  if (wanted > 0) {
+    if (before.status !== 'open') throw new Error(`pool ${pool.toBase58()} is ${before.status}`);
+    if ((await chainTime()) > before.lockAt - 120) {
+      throw new Error(`pool ${pool.toBase58()} locks in less than 2 minutes`);
+    }
+    if (able.length < wanted) {
+      throw new Error(
+        `only ${able.length} of the script's players hold ${usdc(before.entryAmount)}; ${wanted} needed`,
+      );
+    }
+    for (const b of able.slice(0, wanted)) {
+      await send(
+        `Player ${b.player} enters pool ${pool.toBase58()}`,
+        [await enterIx(pool, b.player, 0)],
+        [feePayer, player(b.player)],
+      );
+    }
+  }
+  const after = await read();
+  notes.push(
+    `Pool ${pool.toBase58()}: ${after.playerCount} players, ${after.entryCount} entries after ${wanted} new`,
+  );
+  return { pool: pool.toBase58(), before, after, balances };
+}
+
 // --- Main ---------------------------------------------------------------------------------------
 
 console.log(`Stage 3 devnet run (${STEP}), program ${programId.toBase58()} on ${RPC}, tag ${TAG}`);
@@ -1430,11 +1512,14 @@ switch (STEP) {
     writeSummary({ settlerMemberChange: outcome, status: await status() });
     break;
   }
+  case 'pool-entries':
+    writeSummary({ poolEntries: await poolEntries() });
+    break;
   case 'status':
     writeSummary({ status: await status() });
     break;
   default:
     throw new Error(
-      `Unknown step ${STEP}: setup, run, finish, verify, operator, mint-authority, settler-member, all or status`,
+      `Unknown step ${STEP}: setup, run, finish, verify, operator, mint-authority, settler-member, pool-entries, all or status`,
     );
 }

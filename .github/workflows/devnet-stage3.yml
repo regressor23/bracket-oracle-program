@@ -29,7 +29,16 @@ on:
       step:
         description: Step to run
         type: choice
-        options: [status, setup, run, finish, verify, operator, mint-authority, settler-member]
+        options:
+          - status
+          - setup
+          - run
+          - finish
+          - verify
+          - operator
+          - mint-authority
+          - settler-member
+          - pool-entries
         default: status
       founder:
         description: The founder's Phantom address (public key), third member of the multisigs
@@ -51,6 +60,14 @@ on:
         description: For the settler-member step, the worker settler key's public address
         type: string
         default: ''
+      pool:
+        description: For the pool-entries step, the address of the staging pool to enter
+        type: string
+        default: ''
+      entry_wallets:
+        description: For the pool-entries step, how many of the script's wallets should be in it (0 reports only)
+        type: string
+        default: '9'
 
 concurrency:
   group: devnet-stage3
@@ -111,6 +128,8 @@ jobs:
           NEW_OPERATOR: ${{ inputs.new_operator }}
           NEW_MINT_AUTHORITY: ${{ inputs.new_mint_authority }}
           NEW_SETTLER_MEMBER: ${{ inputs.new_settler_member }}
+          POOL: ${{ inputs.pool }}
+          POOL_ENTRY_WALLETS: ${{ inputs.entry_wallets }}
         run: |
           set -o pipefail
           DEPLOYER_KEYPAIR="$RUNNER_TEMP/devnet-keys/deployer.json" DEVNET_RPC="$CLUSTER_URL" \
@@ -128,6 +147,7 @@ jobs:
             lines.push(`- Admin multisig: \`${d.multisigs.admin.multisig}\` (vault \`${d.multisigs.admin.vault}\`, time lock ${d.multisigs.admin.timeLock} s)`);
             lines.push(`- Settler multisig: \`${d.multisigs.settler.multisig}\` (vault \`${d.multisigs.settler.vault}\`)`);
             if (d.status) lines.push("", "```json", JSON.stringify(d.status, null, 2), "```");
+            if (d.poolEntries) lines.push("", "```json", JSON.stringify(d.poolEntries, null, 2), "```");
             if (d.notes.length) lines.push("", ...d.notes.map((n) => `- ${n}`));
             lines.push("", `${d.steps.length} transactions:`, "");
             for (const s of d.steps) lines.push(`- [${s.step}](${s.explorer})`);
