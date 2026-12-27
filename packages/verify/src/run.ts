@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import {
   ENGINE_VERSION,
+  PAYOUT_SCHEMES,
   bracketOutcome,
   checkPrediction,
   checkRoundSeal,
@@ -12,7 +13,9 @@ import {
   payoutLeafSchema,
   payoutProof,
   payoutsRoot,
+  isPayoutScheme,
   poolPayouts,
+  poolPlaces,
   publicPoolPlaces,
   rankEntries,
   splitRake,
@@ -79,11 +82,14 @@ Commands:
                        "wallet" when given; or check a proof given as
                        { "leaf": {...}, "proof": [...], "root": "..." }
   pool-payouts <file.json>
-                       Recompute what a public pool pays from its ranked entries:
+                       Recompute what a paid pool or a league pays from its ranked entries:
                        { "entryAmount": "<USDC base units>", "rakeBps": 1000,
                          "actualMaps": total maps of the round or null,
                          "entries": [{ "id", "wallet", "points", "tiebreak",
                                        "unbound": true for an entry without a bracket }],
+                         "scheme": a league's "winner-takes-all", "top-3" or "top-20-percent";
+                                   without it, the public pool's best 20%,
+                         "creatorShareBps": optional creator's part of the rake, 3000 for 30%,
                          "pool": optional pool address, to print the payouts root,
                          "root": optional published root to compare }`;
 
@@ -397,17 +403,27 @@ interface PoolPayoutsInput {
   rakeBps?: unknown;
   actualMaps?: unknown;
   entries?: unknown;
+  scheme?: unknown;
+  creatorShareBps?: unknown;
   pool?: unknown;
   root?: unknown;
 }
 
-/** A public pool's places, payouts per wallet and, given the pool, its payouts root. */
+/** A pool's places, payouts per wallet and, given the pool, its payouts root. */
 function describePoolPayouts(input: PoolPayoutsInput): { lines: string[]; issues: string[] } {
   if (typeof input.entryAmount !== 'string' || !/^[1-9][0-9]*$/.test(input.entryAmount)) {
     throw new Error('expected "entryAmount" as USDC base units, for example "5000000"');
   }
   if (typeof input.rakeBps !== 'number') throw new Error('expected "rakeBps", for example 1000');
   if (!Array.isArray(input.entries)) throw new Error('expected "entries"');
+  const scheme = isPayoutScheme(input.scheme) ? input.scheme : null;
+  if (scheme === null && input.scheme !== undefined) {
+    throw new Error(`expected "scheme" as one of ${Object.keys(PAYOUT_SCHEMES).join(', ')}`);
+  }
+  const creatorShareBps = typeof input.creatorShareBps === 'number' ? input.creatorShareBps : null;
+  if (creatorShareBps === null && input.creatorShareBps !== undefined) {
+    throw new Error('expected "creatorShareBps" as a number, for example 3000');
+  }
   const actualMaps = typeof input.actualMaps === 'number' ? input.actualMaps : null;
   const entries = input.entries as {
     id: string;
@@ -418,8 +434,10 @@ function describePoolPayouts(input: PoolPayoutsInput): { lines: string[]; issues
   }[];
   const entryAmount = BigInt(input.entryAmount);
   const total = entryAmount * BigInt(entries.length);
-  const { rake } = splitRake(total, input.rakeBps);
-  const places = publicPoolPlaces(entries.length, entryAmount, input.rakeBps);
+  const { rake, creator, treasury } = splitRake(total, input.rakeBps, creatorShareBps ?? 0);
+  const places = scheme
+    ? poolPlaces(scheme, entries.length, entryAmount, input.rakeBps)
+    : publicPoolPlaces(entries.length, entryAmount, input.rakeBps);
   const ranked = rankEntries(
     entries.map(({ id, points, tiebreak, unbound }) => ({
       id,
@@ -436,7 +454,11 @@ function describePoolPayouts(input: PoolPayoutsInput): { lines: string[]; issues
   );
   const lines = [
     `${entries.length} entries of ${entryAmount}, ${total} in total`,
-    `rake ${rake}, prize pool ${total - rake}, ${places.length} paid places`,
+    `rake ${rake}, prize pool ${total - rake}, ${places.length} paid ${places.length === 1 ? 'place' : 'places'}`,
+    ...(scheme ? [`scheme ${scheme}`] : []),
+    ...(creatorShareBps === null
+      ? []
+      : [`creator's part of the rake ${creator}, treasury ${treasury}`]),
     ...result.wallets.map((w) => `  ${w.wallet} ${w.amount}`),
   ];
   const issues: string[] = [];

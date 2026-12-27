@@ -48,11 +48,87 @@ const files: Record<string, string> = {
     ],
   }),
 };
+
+// A league of 20 at $5 with 60/30/10 and 30% of the rake to its creator (ADR 0017): A leads,
+// B and C tie on second even after the tie-break, so they share $27 and $9.
+const D = 'DwXGxth8bn4W4DoPpaHRuDmbd1zKDd474yqz2RpKfS41';
+const league = {
+  entryAmount: '5000000',
+  rakeBps: 1000,
+  creatorShareBps: 3000,
+  scheme: 'top-3',
+  actualMaps: 22,
+  pool: POOL,
+  entries: [
+    { id: 'l0', wallet: A, points: 900, tiebreak: 22 },
+    { id: 'l1', wallet: B, points: 700, tiebreak: 21 },
+    { id: 'l2', wallet: C, points: 700, tiebreak: 23 },
+    ...Array.from({ length: 17 }, (_, i) => ({
+      id: `l${i + 3}`,
+      wallet: D,
+      points: 600 - i * 10,
+      tiebreak: 22,
+    })),
+  ],
+};
+const leagueRoot = payoutsRoot([
+  { pool: POOL, wallet: A, amount: '54000000' },
+  { pool: POOL, wallet: B, amount: '18000000' },
+  { pool: POOL, wallet: C, amount: '18000000' },
+]).root;
+files['league.json'] = JSON.stringify({ ...league, root: leagueRoot });
+files['league-winner.json'] = JSON.stringify({ ...league, scheme: 'winner-takes-all' });
+files['league-short.json'] = JSON.stringify({ ...league, entries: league.entries.slice(0, 2) });
+files['league-unknown.json'] = JSON.stringify({ ...league, scheme: 'top-5' });
+files['league-share.json'] = JSON.stringify({ ...league, creatorShareBps: '30%' });
+
 const read = async (path: string) => {
   const content = files[path];
   if (content === undefined) throw new Error('ENOENT');
   return content;
 };
+
+describe('verify pool-payouts for a league', () => {
+  it("reproduces the payouts root and the creator's part of the rake", async () => {
+    const result = await run(['pool-payouts', 'league.json'], read);
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(result.stdout.split('\n')).toEqual([
+      '20 entries of 5000000, 100000000 in total',
+      'rake 10000000, prize pool 90000000, 3 paid places',
+      'scheme top-3',
+      "creator's part of the rake 3000000, treasury 7000000",
+      `  ${A} 54000000`,
+      `  ${B} 18000000`,
+      `  ${C} 18000000`,
+      `payouts root ${leagueRoot}`,
+      'matches the published root',
+    ]);
+  });
+
+  it('pays the winner alone under winner-takes-all', async () => {
+    const result = await run(['pool-payouts', 'league-winner.json'], read);
+    expect(result.code).toBe(0);
+    expect(result.stdout.split('\n').slice(1, 5)).toEqual([
+      'rake 10000000, prize pool 90000000, 1 paid place',
+      'scheme winner-takes-all',
+      "creator's part of the rake 3000000, treasury 7000000",
+      `  ${A} 90000000`,
+    ]);
+  });
+
+  it('refuses a league short of players, an unknown scheme and a share that is not a number', async () => {
+    for (const [file, message] of [
+      ['league-short.json', /top-3 needs at least 3 entries, not 2/],
+      ['league-unknown.json', /winner-takes-all, top-3, top-20-percent/],
+      ['league-share.json', /"creatorShareBps" as a number/],
+    ] as const) {
+      const result = await run(['pool-payouts', file], read);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toMatch(message);
+    }
+  });
+});
 
 describe('verify pool-payouts', () => {
   it('ranks the entries, pays the places of the curve and prints the payouts root', async () => {

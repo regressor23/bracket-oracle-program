@@ -27,6 +27,23 @@ the bucket sizes. Check any template yourself:
 node packages/verify/dist/cli.js format packages/engine/formats/ti.json
 ```
 
+## Cups
+
+Community tournaments start from a plain cup instead: a bracket for Dota 2, CS2 or LoL, with no
+group stage and no reference event. `cupTemplate({ format, game, bestOf, finalBestOf, thirdPlace })`
+makes the template, and the copy the organizer chose is published with the round.
+
+| Format         | Bracket                      | Series | Points     |
+| -------------- | ---------------------------- | ------ | ---------- |
+| `cup-4`        | Single elimination, 4 teams  | 3      | 80 (+ 10)  |
+| `cup-8`        | Single elimination, 8 teams  | 7      | 120 (+ 10) |
+| `cup-16`       | Single elimination, 16 teams | 15     | 160 (+ 10) |
+| `cup-double-8` | Double elimination, 8 teams  | 14     | 195        |
+
+"+ 10" is an optional third-place match. The round of 16 is worth 5 points per series, and points
+double every round up to 40 for the final. `seedPositions(teams)` gives the seed at each starting
+position: seed 1 meets the last seed first, and seeds 1 and 2 can only meet in the final.
+
 ## How slots work
 
 Bracket slots name where each team comes from: a starting position (`position`, numbered from the
