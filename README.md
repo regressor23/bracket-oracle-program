@@ -55,7 +55,7 @@ us lives here.
 | Path                      | What                                                                                               |
 | ------------------------- | -------------------------------------------------------------------------------------------------- |
 | `programs/bracket_oracle` | Anchor program that holds pool funds and settles them by merkle root                               |
-| `packages/engine`         | Canonical JSON, hashing and [format templates](packages/engine/formats); scoring and payouts next  |
+| `packages/engine`         | Canonical JSON, hashing and [format templates](packages/engine/formats), scoring and payouts       |
 | `packages/verify`         | `bracket-oracle-verify` CLI: recompute hashes, formats, roots, payouts, anchors and seals yourself |
 | `packages/anchor`         | `bracket-oracle-anchor` CLI: anchor a contest's entries root on Solana as an SPL Memo              |
 | `tests`                   | Integration tests that run the program in LiteSVM and on a local validator                         |
@@ -84,6 +84,19 @@ A $5 pool of 100 entries pays $134.76 for first place and $9.41 for twentieth.
 ```bash
 node packages/verify/dist/cli.js pool-payouts pool.json   # ranked entries → places → payouts root
 ```
+
+**Leagues** (engine 0.13.0). A league is a paid pool with a creator. The creator picks how it pays,
+and gets up to 30% of the rake; that part never changes a payout. With fewer players at lock than
+the scheme needs, the pool is voided and every entry goes back in full.
+
+| Scheme             | Pays                                     | Players needed |
+| ------------------ | ---------------------------------------- | -------------- |
+| `winner-takes-all` | The whole prize pool to first place      | 2              |
+| `top-3`            | 60%, 30% and 10%                         | 3              |
+| `top-20-percent`   | The best fifth, by the public pool curve | 10             |
+
+In `pool-payouts`, add `"scheme"` and `"creatorShareBps"`. Twenty players at $5 with `top-3` pay
+$54, $27 and $9; the rake is $10, and $3 of it goes to the creator.
 
 **Entries without a bracket** (engine 0.12.0). Anyone may call `enter` directly, past the site, so
 a paid pool's entries root covers every `Entry` account in the pool. An entry with no bracket has a

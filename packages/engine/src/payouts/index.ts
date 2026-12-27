@@ -8,3 +8,10 @@ export {
   type EntryPayout,
   type PlacedEntry,
 } from './public-pool.js';
+export {
+  PAYOUT_SCHEMES,
+  TOP_3_SHARES_BPS,
+  isPayoutScheme,
+  poolPlaces,
+  type PayoutScheme,
+} from './schemes.js';

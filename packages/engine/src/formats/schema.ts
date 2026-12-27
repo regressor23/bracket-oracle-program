@@ -201,7 +201,8 @@ export const formatTemplateSchema = z.strictObject({
       url: z.url({ protocol: /^https$/ }),
       checkedOn: z.iso.date(),
     })
-    .describe('The event this template was checked against.'),
+    .optional()
+    .describe('The event this template was checked against. A plain cup (cups.ts) has none.'),
   stages: z.array(stageSchema).min(1).describe('Stages in the order they are played.'),
   rounds: z.strictObject({
     groups: roundConfigSchema.optional(),

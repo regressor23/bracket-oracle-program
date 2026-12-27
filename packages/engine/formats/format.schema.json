@@ -24,6 +24,7 @@
       "maxLength": 80
     },
     "reference": {
+      "description": "The event this template was checked against. A plain cup (cups.ts) has none.",
       "type": "object",
       "properties": {
         "event": {
@@ -42,8 +43,7 @@
         }
       },
       "required": ["event", "url", "checkedOn"],
-      "additionalProperties": false,
-      "description": "The event this template was checked against."
+      "additionalProperties": false
     },
     "stages": {
       "minItems": 1,
@@ -643,6 +643,6 @@
       "additionalProperties": false
     }
   },
-  "required": ["id", "version", "game", "name", "reference", "stages", "rounds"],
+  "required": ["id", "version", "game", "name", "stages", "rounds"],
   "additionalProperties": false
 }
