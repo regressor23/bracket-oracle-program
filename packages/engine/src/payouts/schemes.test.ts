@@ -8,6 +8,13 @@ const RAKE_BPS = 1_000;
 const CREATOR_BPS = 3_000;
 const MAX_PLACES = 500;
 const SCHEMES = Object.keys(PAYOUT_SCHEMES) as PayoutScheme[];
+/** Every fee a league can have, and three odd ones whose shares do not end on a whole cent. */
+const FEES = [
+  ...Array.from({ length: 25 }, (_, i) => BigInt(i + 1) * USDC),
+  370_000n,
+  1_110_000n,
+  3_330_000n,
+];
 const sum = (xs: readonly bigint[]) => xs.reduce((a, b) => a + b, 0n);
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * CENT;
 
@@ -36,18 +43,18 @@ describe('payout schemes of a league', () => {
   it.each(SCHEMES)(
     '%s: payouts and the rake equal the entries, for every fee and size up to 500',
     (scheme) => {
-      for (let dollars = 1n; dollars <= 25n; dollars += 1n) {
+      for (const fee of FEES) {
         for (let n = PAYOUT_SCHEMES[scheme].minEntries; n <= MAX_PLACES; n += 1) {
-          const total = dollars * USDC * BigInt(n);
+          const total = fee * BigInt(n);
           const { rake, creator, treasury } = splitRake(total, RAKE_BPS, CREATOR_BPS);
-          const places = poolPlaces(scheme, n, dollars * USDC, RAKE_BPS);
+          const places = poolPlaces(scheme, n, fee, RAKE_BPS);
           const ok =
             sum(places) + creator + treasury === total &&
             creator + treasury === rake &&
             places.length <= n &&
             places.every((p, i) => p > 0n && (i === 0 || (p % CENT === 0n && p <= places[i - 1]!)));
-          // One assertion per pool would be 37,000 of them; name the pool that fails instead.
-          if (!ok) throw new Error(`${scheme}, ${n} entries of $${dollars}: ${places.join(', ')}`);
+          // One assertion per pool would be 41,000 of them; name the pool that fails instead.
+          if (!ok) throw new Error(`${scheme}, ${n} entries of ${fee}: ${places.join(', ')}`);
         }
       }
     },
