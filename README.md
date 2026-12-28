@@ -1,8 +1,9 @@
 # Bracket Oracle
 
 **Call a whole CS2, Dota 2 or LoL bracket before the first match, and prove you did.** Every bracket
-is signed by the player's Solana wallet and sealed on Solana at lock. Prize pools in USDC will be
-held by the open-source Anchor program in this repository, not by us.
+is signed by the player's Solana wallet and sealed on Solana at lock. USDC prize pools are held by
+the open-source Anchor program in this repository, not by us. Everything runs on devnet today, with
+test money.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/regressor23/bracket-oracle-media/main/demo/bracket-oracle-demo.gif" width="260" alt="Filling the playoff bracket of a CS2 Major on a phone: quarterfinals, semifinals, the final and its exact score">
@@ -24,9 +25,9 @@ trusts them.
 3. Five minutes before the first match the round locks. Every bracket goes into one merkle root
    written to Solana, and a card under the round checks, in your own browser, that yours is in it.
 4. Points update on a live leaderboard as each series is confirmed.
-5. Next, USDC pools: entry fees sit in a vault owned by the program, winners claim with a merkle
-   proof, and if we miss a deadline anyone can cancel the pool so every player takes their entry
-   back.
+5. A bracket can also play in a USDC pool (devnet today): entry fees sit in a vault owned by the
+   program, winners are paid against a merkle proof, and if we miss a deadline anyone can cancel the
+   pool so every player gets their entry back.
 
 **First live test, done:** the PGL Major Singapore (CS2), 2–13 December 2026. Twelve invited
 testers and the founder locked 16 brackets across two rounds; filling the playoff bracket on a phone
@@ -50,7 +51,8 @@ way in.
 ## This repository
 
 This repository is public on purpose: everything needed to check a pool's result without trusting
-us lives here.
+us lives here. The web app built on it is a private, commercial product: it has free pools and paid
+USDC pools, and keeps 10% of the entries in the paid ones.
 
 | Path                      | What                                                                                               |
 | ------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -60,14 +62,14 @@ us lives here.
 | `packages/anchor`         | `bracket-oracle-anchor` CLI: anchor a contest's entries root on Solana as an SPL Memo              |
 | `tests`                   | Integration tests that run the program in LiteSVM and on a local validator                         |
 
-## How verification will work
+## How verification works
 
 1. Every saved bracket is canonical JSON signed by the player; its SHA-256 is the receipt.
 2. At lock, the program records the merkle root of all brackets in the pool.
 3. After the round, the engine in this repository scores every bracket from public results and
    computes payouts; the program records the payouts root, settled by a 2-of-3 multisig.
-4. Anyone can download the published JSON, run `bracket-oracle-verify`, and compare both roots
-   with the values on-chain.
+4. Every paid pool has a public page with its record as JSON. Anyone can download it, run
+   `bracket-oracle-verify`, and compare both roots with the values on chain.
 
 **Payouts of a public pool** (engine 0.11.0). The best fifth of the entries are paid, each at
 least 1.5 entries; the rest of the prize pool falls along a curve with exponent 1.4. With N entries
@@ -103,14 +105,21 @@ a paid pool's entries root covers every `Entry` account in the pool. An entry wi
 leaf with revision 0 and the all-zero prediction hash, scores 0 and ranks after every bracket
 ([leaf format](packages/engine/roots/README.md)). In `pool-payouts`, mark it `"unbound": true`.
 
-Status: stage 3 in progress since 2 December 2026. All fourteen instructions are in place, fuzzed
-and built verifiably, and three AI-model code reviews have read the program (there is no external
-audit yet, so the program enforces hard limits and timeout refunds); their findings and the
-fixes are in [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). On 15 December
-the stage 3 address took the verifiable build behind two Squads multisigs and ran the six scenarios
-of the specification: 106 entries in six pools, every root recomputed from the chain
-([the run](#the-run-of-15-december-2026)). The full reference — accounts, every check and error,
-invariants — is in [docs/program.md](docs/program.md).
+**Status, 28 December 2026.** The program runs on devnet; nothing is on mainnet yet.
+
+- All fourteen instructions are in place, fuzzed and built verifiably. Three AI-model code reviews
+  have read the program; their findings and the fixes are in
+  [docs/reviews/2026-12-stage3](docs/reviews/2026-12-stage3/README.md). There is no external audit
+  yet, so the program enforces hard limits and timeout refunds.
+- On 15 December the program went behind two Squads multisigs and ran the six scenarios of its
+  specification: 106 entries in six pools, every root recomputed from the chain
+  ([the run](#the-run-of-15-december-2026)).
+- On 27 December a pool of the platform's staging went through the full cycle, from entry to payout:
+  12 entries of $1 from 10 wallets, $10.80 paid to the winner
+  ([its public record](https://staging.bracket-oracle.net/pools/HKcRzLU694ZcJPmLqaUYnQiUyf1rsCZ5mchtNPWoLzsx)).
+
+The full reference (accounts, every check and error, invariants) is in
+[docs/program.md](docs/program.md).
 
 ## The program so far
 
@@ -145,10 +154,11 @@ always work. Payout leaves and
 their proofs are described in [packages/engine/roots](packages/engine/roots/README.md#payout-leaves);
 the engine, the program and a Python script reproduce the same test vectors.
 
-## Anchoring entries roots today
+## Anchoring entries roots
 
-Until stage 3 records the entries root inside a pool account, the root of every contest is anchored
-on Solana devnet right after lock, as one SPL Memo transaction signed by the platform key:
+A paid pool keeps its entries root in its own account. The root of all brackets of a round, free ones
+included, is anchored on Solana devnet right after lock, as one SPL Memo transaction signed by the
+platform key:
 
 ```text
 bracket-oracle:entries-root:v1:<contest>:<root>:<count>
@@ -164,9 +174,9 @@ node packages/verify/dist/cli.js onchain anchored.json
 
 The command reads the transaction from devnet (or from `"rpc"`), checks that it succeeded and who
 signed it (`"signer"`), and compares root, contest and entry count. Given `"leaves"` instead, it
-recomputes the root from them. The leaves of live rounds are not published yet; they will be, with
-the USDC pools of stage 3. Until then the whole round trip, leaves included, runs in CI on a local
-validator (`tests/anchor-root.test.ts`).
+recomputes the root from them. A round's leaves are not published: each player gets the proof of
+their own bracket, and a paid pool's leaves are in its public record. The whole round trip, leaves
+included, runs in CI on a local validator (`tests/anchor-root.test.ts`).
 
 Since December 2026 the platform's worker anchors every root right after lock, with its own devnet
 key, and records the transaction (see «Sealed on Solana» below). The first roots were anchored by
